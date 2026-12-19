@@ -68,6 +68,7 @@ export function createBeachMap(): MapDef {
     { kind: "flower_barrel", tx: 22, ty: 9, variant: 4, solid: true },
     { kind: "wood_pile", tx: 29, ty: 9, solid: true },
     { kind: "sign", tx: 19, ty: 3, solid: true, label: "North: Meadowbrook Farm" },
+    { kind: "sign", tx: 27, ty: 10, solid: true, label: "Fin's Tackle Shop (+10% on Fish!)" },
     // Natural coastal bushes, driftwood logs, boulders & stepping stones!
     { kind: "bush", tx: 5, ty: 6, variant: 0, solid: true },
     { kind: "bush", tx: 10, ty: 5, variant: 1, solid: true },
@@ -85,17 +86,8 @@ export function createBeachMap(): MapDef {
     { kind: "flower", tx: 27, ty: 3, variant: 0 },
   ];
 
-  const npcs: MapDef["npcs"] = [
-    {
-      id: "npc_fisherman_fin",
-      name: "Fisherman Fin",
-      role: "fisherman",
-      textureKey: "npc_fisherman_fin",
-      tx: 25,
-      ty: 11,
-      greeting: "Fresh catch? I pay +10% for fish!",
-    },
-  ];
+  // Fisherman Fin now runs his cozy tackle shop indoors!
+  const npcs: MapDef["npcs"] = [];
 
   const warps: MapDef["warps"] = [
     {
@@ -106,19 +98,20 @@ export function createBeachMap(): MapDef {
       targetTy: 31,
       targetFacing: "up",
     },
-  ];
-
-  const interactSpots: MapDef["interactSpots"] = [
     {
-      id: "shop_fin",
-      kind: "npc",
-      npcId: "npc_fisherman_fin",
-      tx: 25,
-      ty: 11,
-      radiusTiles: 2.3,
-      label: "Fisherman Fin",
+      id: "enter_fin_cabin",
+      rect: { x: 25, y: 9, w: 1, h: 1 },
+      targetZone: "fin_cabin",
+      targetTx: 7,
+      targetTy: 10,
+      targetFacing: "up",
+      isDoor: true,
+      doorLabel: "Enter Fin's Cabin",
+      doorVisual: { x: 23 * 16 + 40, y: 10 * 16 - 16, depth: 10 * 16 - 1 },
     },
   ];
+
+  const interactSpots: MapDef["interactSpots"] = [];
 
   return {
     id: "beach",

@@ -156,7 +156,7 @@ export class TitleScene extends Phaser.Scene {
       onRepeat: () => duck.setFlipX(false),
     });
 
-    // 6. Farmhouse + chimney smoke + cozy yard props (flower barrels, beehive, white fence, lantern, well)
+    // 6. Farmhouse + chimney smoke + cozy yard props (flower barrels, white fence, lantern, well)
     this.add.image(6 * 16, 10 * 16 + 16, "bldg_farmhouse").setOrigin(0, 1).setDepth(10 * 16);
     this.add
       .sprite(6 * 16 + 66, 10 * 16 - 94, "chimney_smoke")
@@ -164,7 +164,8 @@ export class TitleScene extends Phaser.Scene {
       .setDepth(500);
     this.add.image(5 * 16 + 8, 10 * 16 + 16, "prop_barrels", "barrel_purple").setOrigin(0.5, 0.88).setDepth(10 * 16 + 12);
     this.add.image(11 * 16 + 8, 10 * 16 + 16, "prop_barrels", "barrel_pink").setOrigin(0.5, 0.88).setDepth(10 * 16 + 12);
-    this.add.image(14 * 16 + 8, 10 * 16 + 12, "prop_beehive").setOrigin(0.5, 0.82).setDepth(10 * 16 + 12);
+    // Beehive nestled in the sunny pondside wildflower nook (away from farmhouse porch!)
+    this.add.image(20 * 16 + 8, 17 * 16 + 12, "prop_beehive").setOrigin(0.5, 0.82).setDepth(17 * 16 + 12);
     this.add.sprite(15 * 16 + 8, 10 * 16 + 16, "lantern_posts", 0).play("lantern_flicker").setOrigin(0.5, 0.92).setDepth(10 * 16 + 12);
     this.add.image(18 * 16 + 16, 8 * 16 + 16, "prop_well").setOrigin(0.5, 0.88).setDepth(8 * 16 + 12);
     for (let fx = 4; fx <= 7; fx++) {

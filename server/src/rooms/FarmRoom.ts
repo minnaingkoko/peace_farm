@@ -10,6 +10,8 @@ import {
   DEFAULT_APPEARANCE,
   ENERGY_COSTS,
   FISH_BY_ID,
+  formatTime,
+  getBakeryStock,
   getGeneralStoreStock,
   getItemDef,
   hasAdjacentWater,
@@ -543,7 +545,7 @@ export class FarmRoom extends Room {
       const p = this.state.players.get(client.sessionId);
       if (!p) return;
       const qty = Math.max(1, Math.min(20, Math.floor(msg.qty || 1)));
-      const stock = getGeneralStoreStock(this.state.season as Season);
+      const stock = [...getGeneralStoreStock(this.state.season as Season), ...getBakeryStock()];
       const offer = stock.find((s) => s.itemId === msg.itemId);
       if (!offer) {
         this.sendToast(client, "Item not in stock this season.", "error");
@@ -1350,15 +1352,77 @@ export class FarmRoom extends Room {
       }
     }
 
-    // 8. Check Town / Beach NPCs
+    // 8. Check Indoor / Village NPCs (works seamlessly across 1-tile shop counters!)
     const map = MAPS[zone];
-    const npc = map.npcs.find((n) => Math.hypot(n.tx - ptx, n.ty - pty) <= 2.8);
+    const npc = map.npcs.find((n) => Math.hypot(n.tx - ptx, n.ty - pty) <= 3.15);
     if (npc) {
       client.send("open_shop", { npcId: npc.id, role: npc.role, name: npc.name, greeting: npc.greeting });
       return;
     }
 
-    // 9. Check Readable Wooden Direction Signs
+    // 8b. Check Interactive Interior & World Fixtures (bookshelves, hearth, clocks, piano, guitar, anvil, stove, beehive!)
+    const spot = map.interactSpots.find(
+      (s) =>
+        (s.kind === "inspect" ||
+          s.kind === "fireplace" ||
+          s.kind === "piano" ||
+          s.kind === "guitar" ||
+          s.kind === "anvil" ||
+          s.kind === "clock") &&
+        Math.hypot(s.tx - ptx, s.ty - pty) <= s.radiusTiles + 0.3 &&
+        Math.hypot(s.tx - tx, s.ty - ty) <= 2.2
+    );
+    if (spot) {
+      if (spot.kind === "clock") {
+        this.broadcastEffect({
+          zone,
+          kind: "music",
+          tx: spot.tx,
+          ty: spot.ty,
+          text: formatTime(this.state.minutesOfDay),
+          variant: "piano",
+        });
+        this.sendToast(
+          client,
+          `The grandfather clock chimes: ${formatTime(this.state.minutesOfDay)}.`,
+          "info"
+        );
+        return;
+      }
+      if (spot.kind === "fireplace") {
+        this.broadcastEffect({ zone, kind: "hearth", tx: spot.tx, ty: spot.ty });
+        return;
+      }
+      if (spot.kind === "piano" || spot.kind === "guitar") {
+        this.broadcastEffect({
+          zone,
+          kind: "music",
+          tx: spot.tx,
+          ty: spot.ty,
+          text: spot.kind === "piano" ? "Do-Mi-Sol!" : "Strum~",
+          variant: spot.kind,
+        });
+        if (spot.message) this.sendToast(client, spot.message, "good");
+        return;
+      }
+      if (spot.kind === "anvil") {
+        this.broadcastEffect({
+          zone,
+          kind: "anvil",
+          tx: spot.tx,
+          ty: spot.ty,
+          text: "Clang!",
+        });
+        if (spot.message) this.sendToast(client, spot.message, "info");
+        return;
+      }
+      if (spot.message) {
+        this.sendToast(client, spot.message, "info");
+        return;
+      }
+    }
+
+    // 9. Check Readable Wooden Direction & Shop Signs
     const sign = map.props.find(
       (pr) => pr.kind === "sign" && pr.label && Math.hypot(pr.tx - ptx, pr.ty - pty) <= 2.4 && Math.hypot(pr.tx - tx, pr.ty - ty) <= 2.0
     );

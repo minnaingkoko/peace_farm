@@ -194,6 +194,52 @@ const STATIC_ITEMS: ItemDef[] = [
     icon: { sheet: "food", col: 6, row: 0 },
   },
 
+  // COZY BAKERY & HOMEMADE ENERGY FOODS (Chloe's Bakery & Kitchen)
+  {
+    id: "fried_egg",
+    name: "Sunny Fried Egg",
+    category: "food",
+    description: "Warm skillet-fried farm egg. Refills +45 energy.",
+    sellPrice: 40,
+    buyPrice: 65,
+    maxStack: 99,
+    icon: { sheet: "food", col: 7, row: 1 },
+    edibleEnergy: 45,
+  },
+  {
+    id: "farm_cheese",
+    name: "Farmhouse Cheese",
+    category: "food",
+    description: "Rich golden aged wedge. Refills +58 energy.",
+    sellPrice: 60,
+    buyPrice: 95,
+    maxStack: 99,
+    icon: { sheet: "food", col: 6, row: 0 },
+    edibleEnergy: 58,
+  },
+  {
+    id: "wild_honey",
+    name: "Wild Honey Jar",
+    category: "food",
+    description: "Sweet meadow wildflower honey. Refills +72 energy.",
+    sellPrice: 80,
+    buyPrice: 120,
+    maxStack: 99,
+    icon: { sheet: "food", col: 7, row: 8 },
+    edibleEnergy: 72,
+  },
+  {
+    id: "apple_cider",
+    name: "Spiced Apple Cider",
+    category: "food",
+    description: "Cozy orchard cider brewed by Chloe. Refills +90 energy.",
+    sellPrice: 95,
+    buyPrice: 145,
+    maxStack: 99,
+    icon: { sheet: "food", col: 7, row: 7 },
+    edibleEnergy: 90,
+  },
+
   // PLACEABLE CRAFTABLES
   {
     id: "wood_fence",

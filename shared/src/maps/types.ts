@@ -12,12 +12,18 @@ export type BaseTile =
   | "bridge_stone"
   | "deck"
   | "wood_floor"
+  | "wood_floor_dark"
+  | "stone_floor"
+  | "tile_checker"
+  | "tile_red"
   | "wall"
   | "cliff"
   | "hill_wall"
   | "hill_stairs"
   | "plaza_wall"
   | "plaza_stairs";
+
+export type InteriorWallTheme = "wood" | "plaster" | "stone" | "brick";
 
 export type FootstepSurface = "grass" | "stone" | "wood" | "water";
 
@@ -36,6 +42,14 @@ export interface WarpPoint {
   targetTy: number;
   targetFacing: "down" | "up" | "left" | "right";
   isDoor?: boolean;
+  /** Prompt label shown at the door (e.g. "Enter Farmhouse", "Enter Bob's Store") */
+  doorLabel?: string;
+  /** Exact exterior pixel anchor for the animated swinging door overlay */
+  doorVisual?: {
+    x: number;
+    y: number;
+    depth: number;
+  };
 }
 
 export interface BuildingPlacement {
@@ -110,7 +124,32 @@ export interface StaticPropPlacement {
     | "small_tree"
     | "swim_duck"
     | "swim_swan"
-    | "pond_frog";
+    | "pond_frog"
+    | "counter"
+    | "desk"
+    | "wardrobe"
+    | "stove"
+    | "sink"
+    | "fridge"
+    | "pot_rack"
+    | "clock_tall"
+    | "clock_wall"
+    | "lamp"
+    | "painting"
+    | "piano"
+    | "guitar"
+    | "anvil"
+    | "furnace"
+    | "grindstone"
+    | "crate"
+    | "barrel_produce"
+    | "barrel_water"
+    | "barrel_fish"
+    | "keg"
+    | "stool"
+    | "indoor_bench"
+    | "indoor_sign"
+    | "table_item";
   tx: number;
   ty: number;
   variant?: number;
@@ -124,7 +163,7 @@ export interface StaticPropPlacement {
 export interface NpcPlacement {
   id: string;
   name: string;
-  role: "general_store" | "carpenter" | "fisherman";
+  role: "general_store" | "carpenter" | "fisherman" | "bakery";
   textureKey: string;
   tx: number;
   ty: number;
@@ -133,12 +172,27 @@ export interface NpcPlacement {
 
 export interface InteractSpot {
   id: string;
-  kind: "shipping_bin" | "mailbox" | "farm_bell" | "bed" | "npc" | "feed_trough" | "starter_chest";
+  kind:
+    | "shipping_bin"
+    | "mailbox"
+    | "farm_bell"
+    | "bed"
+    | "npc"
+    | "feed_trough"
+    | "starter_chest"
+    | "inspect"
+    | "fireplace"
+    | "piano"
+    | "guitar"
+    | "anvil"
+    | "clock";
   tx: number;
   ty: number;
   radiusTiles: number;
   label: string;
   npcId?: string;
+  /** Cozy Stardew-style flavor message shown when inspecting an interior or world fixture */
+  message?: string;
 }
 
 export interface MapDef {
@@ -147,6 +201,7 @@ export interface MapDef {
   width: number;
   height: number;
   isIndoor: boolean;
+  interiorTheme?: InteriorWallTheme;
   tiles: BaseTile[][]; // [y][x]
   farmableRects: RectTiles[];
   animalPastureRects: {

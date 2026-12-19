@@ -361,6 +361,22 @@ export class JuiceEffects {
         this.spawnBurst(x, y, 0xdec59a, 6, 22);
         audioManager.playSfx("equip", 0.6);
         break;
+      case "anvil":
+        this.spawnBurst(x, y - 4, 0xffd260, 12, 36);
+        this.spawnBurst(x, y - 4, 0xff8a30, 6, 26);
+        this.spawnFloatText(x, y - 14, fx.text || "Clang!", "#ffd97a");
+        audioManager.playSfx("rock_hit", 0.58, 0.04, 1.38);
+        break;
+      case "music":
+        this.spawnBurst(x, y - 10, 0xffe484, 7, 24);
+        this.spawnBurst(x, y - 12, 0x9ce3ff, 5, 22);
+        this.spawnFloatText(x, y - 18, fx.text || "La~", "#fff0a8");
+        audioManager.playInstrumentNote(fx.variant === "guitar" ? "guitar" : "piano");
+        break;
+      case "hearth":
+        this.spawnBurst(x, y - 4, 0xff9f45, 8, 22);
+        audioManager.playSfx("cozy_plant", 0.48, 0.08, 0.9);
+        break;
     }
   }
 

@@ -139,6 +139,8 @@ export class BootScene extends Phaser.Scene {
     // Interiors
     this.load.spritesheet("wood_floor", `${S}/buildings/houses_interiors/Wood_Floor_Tiles.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("wood_wall_fill", `${S}/buildings/houses_interiors/Wood_Wall_Fillers.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("brick_wall_fill", `${S}/buildings/houses_interiors/Brick_Wall_Fillers.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("stone_wall_fill", `${S}/buildings/houses_interiors/Stone_Wall_Fillers.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("interior_walls", `${S}/buildings/houses_interiors/Interior_Walls.png`, { frameWidth: 16, frameHeight: 16 });
 
     // ==================== CROPS & FRUIT TREES & ICONS ====================
@@ -233,6 +235,15 @@ export class BootScene extends Phaser.Scene {
     this.load.image("prop_chairs", `${S}/buildings/house_decor/Chairs.png`);
     this.load.image("prop_windows", `${S}/buildings/house_decor/windows.png`);
     this.load.spritesheet("prop_plants", `${S}/buildings/house_decor/House_Plants.png`, { frameWidth: 16, frameHeight: 32 });
+    this.load.spritesheet("prop_wood_door_anim", `${S}/buildings/house_decor/Wood_Door_Anim.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("prop_anvil_anim", `${S}/buildings/house_decor/Anvil_Anim.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("prop_furnace_anim", `${S}/buildings/house_decor/Furnace_Anim.png`, { frameWidth: 16, frameHeight: 32 });
+    this.load.image("prop_clocks", `${S}/buildings/house_decor/Clocks.png`);
+    this.load.image("prop_kitchen", `${S}/buildings/house_decor/Kitchen_Furniture.png`);
+    this.load.image("prop_indoor_decor", `${S}/buildings/house_decor/Indoor_Decor.png`);
+    this.load.image("prop_furniture_other", `${S}/buildings/house_decor/Furniture_Other.png`);
+    this.load.image("prop_standing_lamps", `${S}/buildings/house_decor/Standing_Lamps.png`);
+    this.load.image("prop_placeable_deco", `${S}/buildings/house_decor/Placeable_Decoration.png`);
 
     // Animated flowers, grass tufts & water plants
     this.load.spritesheet("anim_flower_1", `${S}/outdoor_decor/outdoor_decor_animations/grass_animations/Flower_Grass_1_Anim.png`, {
@@ -277,6 +288,7 @@ export class BootScene extends Phaser.Scene {
     this.load.spritesheet("npc_farmer_bob", `${S}/npcs/Farmer_Bob.png`, { frameWidth: 64, frameHeight: 64 });
     this.load.spritesheet("npc_lumberjack_jack", `${S}/npcs/Lumberjack_Jack.png`, { frameWidth: 64, frameHeight: 64 });
     this.load.spritesheet("npc_fisherman_fin", `${S}/npcs/Fisherman_Fin.png`, { frameWidth: 64, frameHeight: 64 });
+    this.load.spritesheet("npc_chef_chloe", `${S}/npcs/Chef_Chloe.png`, { frameWidth: 64, frameHeight: 64 });
 
     // ==================== WEATHER ====================
     this.load.spritesheet("weather_clouds", `${S}/weather/Clouds.png`, { frameWidth: 64, frameHeight: 64 });
@@ -298,6 +310,10 @@ export class BootScene extends Phaser.Scene {
     addFrame("bridge_stone_h", "stone_bridge_full", 0, 0, 128, 72);
 
     // Interior furniture & architectural details (exact measured bounding boxes!)
+    for (let band = 0; band < 8; band++) {
+      addFrame("prop_carpets", `rug_${band}`, 0, band * 80, 48, 48);
+      addFrame("prop_carpets", `mat_${band}`, 192, band * 80 + 54, 32, 20);
+    }
     addFrame("prop_carpets", "royal_rug", 0, 560, 48, 48);
     addFrame("prop_carpets", "doormat_red", 192, 614, 32, 20);
     addFrame("prop_tables", "wood_table", 72, 88, 34, 33);
@@ -310,6 +326,56 @@ export class BootScene extends Phaser.Scene {
     addFrame("prop_windows", "win_night", 0, 32, 16, 32);
     addFrame("prop_windows", "win_day", 0, 64, 16, 32);
     addFrame("prop_windows", "win_warm", 0, 96, 16, 32);
+
+    // Clocks, Kitchen Appliances, Counters, Wardrobes, Instruments & Cozy Interior Decor
+    addFrame("prop_clocks", "clock_tall", 0, 0, 16, 32);
+    addFrame("prop_clocks", "clock_0", 32, 0, 16, 16);
+    addFrame("prop_clocks", "clock_1", 64, 0, 16, 16);
+    addFrame("prop_clocks", "clock_2", 80, 0, 16, 16);
+    addFrame("prop_clocks", "clock_3", 48, 16, 16, 16);
+
+    addFrame("prop_kitchen", "stove_0", 48, 0, 16, 32);
+    addFrame("prop_kitchen", "stove_1", 16, 0, 16, 32);
+    addFrame("prop_kitchen", "stove_2", 32, 0, 16, 32);
+    addFrame("prop_kitchen", "sink_0", 0, 32, 16, 32);
+    addFrame("prop_kitchen", "sink_1", 16, 32, 16, 32);
+    addFrame("prop_kitchen", "sink_2", 64, 32, 16, 32);
+    addFrame("prop_kitchen", "fridge_notes", 16, 64, 16, 32);
+    addFrame("prop_kitchen", "pot_rack", 68, 72, 24, 18);
+
+    addFrame("prop_furniture_other", "counter_0", 0, 160, 32, 16);
+    addFrame("prop_furniture_other", "counter_1", 64, 160, 32, 16);
+    addFrame("prop_furniture_other", "counter_2", 128, 160, 32, 16);
+    addFrame("prop_furniture_other", "desk_0", 0, 28, 32, 20);
+    addFrame("prop_furniture_other", "desk_1", 128, 28, 32, 20);
+    addFrame("prop_furniture_other", "wardrobe_0", 0, 80, 32, 32);
+    addFrame("prop_furniture_other", "wardrobe_1", 64, 80, 32, 32);
+    addFrame("prop_furniture_other", "wardrobe_2", 128, 80, 32, 32);
+    addFrame("prop_furniture_other", "piano", 0, 319, 32, 33);
+    addFrame("prop_furniture_other", "guitar", 33, 326, 14, 26);
+
+    addFrame("prop_indoor_decor", "painting", 48, 32, 16, 12);
+    addFrame("prop_indoor_decor", "crate", 64, 0, 16, 16);
+    addFrame("prop_indoor_decor", "barrel_produce", 0, 136, 16, 24);
+    addFrame("prop_indoor_decor", "barrel_water", 16, 136, 16, 24);
+    addFrame("prop_indoor_decor", "barrel_fish", 32, 136, 16, 24);
+    addFrame("prop_indoor_decor", "keg", 64, 230, 16, 26);
+    addFrame("prop_indoor_decor", "grindstone", 16, 224, 16, 16);
+    addFrame("prop_indoor_decor", "indoor_sign", 48, 0, 16, 16);
+    addFrame("prop_indoor_decor", "stool", 50, 16, 12, 16);
+    addFrame("prop_indoor_decor", "indoor_bench", 0, 112, 32, 16);
+
+    addFrame("prop_standing_lamps", "lamp_0", 0, 0, 16, 32);
+    addFrame("prop_standing_lamps", "lamp_1", 32, 0, 16, 32);
+    addFrame("prop_standing_lamps", "lamp_2", 64, 0, 16, 32);
+    addFrame("prop_standing_lamps", "lamp_3", 96, 0, 16, 32);
+
+    addFrame("prop_placeable_deco", "item_0", 80, 48, 16, 16);
+    addFrame("prop_placeable_deco", "item_1", 112, 48, 16, 16);
+    addFrame("prop_placeable_deco", "item_2", 32, 112, 16, 16);
+    addFrame("prop_placeable_deco", "item_3", 96, 0, 16, 16);
+    addFrame("prop_placeable_deco", "item_4", 0, 16, 16, 16);
+    addFrame("prop_placeable_deco", "item_5", 48, 16, 16, 16);
 
     // Flower planter barrels (barrels.png = 96x64)
     addFrame("prop_barrels", "barrel_green", 0, 32, 16, 32);
@@ -384,9 +450,21 @@ export class BootScene extends Phaser.Scene {
     safeAnim("rain_splash", "weather_rain_impact", 0, 6, 14, 0);
     safeAnim("fish_bubbles", "fish_spot_anim", 0, 15, 7);
 
-    // NPC idle loops (row 0 = idle down, 6 frames)
+    // Doors, Forge & NPC idle loops (row 0 = idle down, 6 frames)
+    safeAnim("door_open", "prop_wood_door_anim", 0, 5, 22, 0);
+    if (!this.anims.exists("door_close") && this.textures.exists("prop_wood_door_anim")) {
+      this.anims.create({
+        key: "door_close",
+        frames: [5, 4, 3, 2, 1, 0].map((f) => ({ key: "prop_wood_door_anim", frame: f })),
+        frameRate: 20,
+        repeat: 0,
+      });
+    }
+    safeAnim("anvil_gleam", "prop_anvil_anim", 0, 7, 6);
+    safeAnim("furnace_roar", "prop_furnace_anim", 0, 4, 8);
     safeAnim("npc_bob_idle", "npc_farmer_bob", 0, 5, 5);
     safeAnim("npc_jack_idle", "npc_lumberjack_jack", 0, 5, 5);
     safeAnim("npc_fin_idle", "npc_fisherman_fin", 0, 5, 5);
+    safeAnim("npc_chloe_idle", "npc_chef_chloe", 0, 5, 5);
   }
 }

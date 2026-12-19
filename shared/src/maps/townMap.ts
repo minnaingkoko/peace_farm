@@ -62,15 +62,16 @@ export function createTownMap(): MapDef {
   // - Warm sandstone cobblestone approach road from Farm (West, y=15..17) -> Town Square
   fillRect(tiles, 0, 15, 11, 3, "dirt");
   fillRect(tiles, 3, 15, 7, 3, "cobble_warm");
-  // - Blacksmith dusty workyard connecting smoothly down to the west road
-  fillRect(tiles, 4, 12, 5, 3, "dirt");
+  // - Blacksmith dusty workyard connecting cleanly to Jack's front door (x=3, y=12) & west road!
+  fillRect(tiles, 3, 12, 6, 3, "dirt");
 
   // - South Promenade to Market Stalls (stone steps into cozy warm cobblestone market courtyard!)
   fillRect(tiles, 17, 23, 3, 4, "pavement");
   fillRect(tiles, 12, 25, 13, 3, "dirt");
   fillRect(tiles, 13, 25, 11, 3, "cobble_warm");
-  // - Curved path to SW stone cottage
-  fillRect(tiles, 10, 26, 3, 3, "dirt");
+  // - Curved path leading directly to Blossom Library & Study front door (x=5, y=30)!
+  fillRect(tiles, 10, 26, 3, 5, "dirt");
+  fillRect(tiles, 4, 30, 7, 1, "dirt");
 
   // - Carved Stone Bridge crossing Town River (y=15..17) -> East Cottage doorstep & hillside steps!
   fillRect(tiles, 27, 15, 12, 3, "pavement");
@@ -171,9 +172,13 @@ export function createTownMap(): MapDef {
     // Wooden park benches facing the Fountain & flowerbeds!
     { kind: "bench", tx: 13, ty: 15, solid: true, solidW: 2 },
     { kind: "bench", tx: 22, ty: 15, solid: true, solidW: 2 },
-    // Festive bunting & readable road sign
+    // Festive bunting & readable shop/road signs
     { kind: "bunting", tx: 15, ty: 22 },
     { kind: "sign", tx: 2, ty: 14, solid: true, label: "West: Meadowbrook Farm" },
+    { kind: "sign", tx: 19, ty: 10, solid: true, label: "Bob's General Store — Seeds & Goods" },
+    { kind: "sign", tx: 2, ty: 12, solid: true, label: "Jack's Forge & Ranch — Tools & Animals" },
+    { kind: "sign", tx: 39, ty: 13, solid: true, label: "Chloe's Bakery & Kitchen" },
+    { kind: "sign", tx: 7, ty: 30, solid: true, label: "Blossom Library & Study" },
     // Flower planter barrels beside Inn terrace, Fountain, and Market Stalls!
     { kind: "flower_barrel", tx: 11, ty: 11, variant: 1, solid: true },
     { kind: "flower_barrel", tx: 25, ty: 11, variant: 2, solid: true },
@@ -239,26 +244,8 @@ export function createTownMap(): MapDef {
     { kind: "flower", tx: 39, ty: 23, variant: 1 },
   ];
 
-  const npcs: MapDef["npcs"] = [
-    {
-      id: "npc_farmer_bob",
-      name: "Farmer Bob",
-      role: "general_store",
-      textureKey: "npc_farmer_bob",
-      tx: 15,
-      ty: 26,
-      greeting: "Fresh seasonal seeds & farm goods!",
-    },
-    {
-      id: "npc_lumberjack_jack",
-      name: "Blacksmith Jack",
-      role: "carpenter",
-      textureKey: "npc_lumberjack_jack",
-      tx: 6,
-      ty: 13,
-      greeting: "Stronger tools or new pasture animals?",
-    },
-  ];
+  // All town villagers now live and work cozy indoors behind their doors!
+  const npcs: MapDef["npcs"] = [];
 
   const warps: MapDef["warps"] = [
     {
@@ -269,28 +256,53 @@ export function createTownMap(): MapDef {
       targetTy: 11,
       targetFacing: "left",
     },
+    {
+      id: "enter_bob_shop",
+      rect: { x: 17, y: 9, w: 1, h: 1 },
+      targetZone: "bob_shop",
+      targetTx: 9,
+      targetTy: 12,
+      targetFacing: "up",
+      isDoor: true,
+      doorLabel: "Enter Bob's Store",
+      doorVisual: { x: 11 * 16 + 104, y: 10 * 16 - 16, depth: 10 * 16 - 1 },
+    },
+    {
+      id: "enter_jack_forge",
+      rect: { x: 3, y: 11, w: 1, h: 1 },
+      targetZone: "jack_forge",
+      targetTx: 8,
+      targetTy: 11,
+      targetFacing: "up",
+      isDoor: true,
+      doorLabel: "Enter Jack's Forge",
+      doorVisual: { x: 1 * 16 + 40, y: 12 * 16 - 16, depth: 12 * 16 - 1 },
+    },
+    {
+      id: "enter_chloe_cottage",
+      rect: { x: 37, y: 12, w: 1, h: 1 },
+      targetZone: "chloe_cottage",
+      targetTx: 7,
+      targetTy: 11,
+      targetFacing: "up",
+      isDoor: true,
+      doorLabel: "Enter Chloe's Bakery",
+      doorVisual: { x: 35 * 16 + 40, y: 13 * 16 - 16, depth: 13 * 16 - 1 },
+    },
+    {
+      id: "enter_village_study",
+      rect: { x: 5, y: 29, w: 1, h: 1 },
+      targetZone: "village_study",
+      targetTx: 7,
+      targetTy: 10,
+      targetFacing: "up",
+      isDoor: true,
+      doorLabel: "Enter Blossom Library",
+      doorVisual: { x: 3 * 16 + 40, y: 30 * 16 - 14, depth: 30 * 16 - 1 },
+    },
   ];
 
-  const interactSpots: MapDef["interactSpots"] = [
-    {
-      id: "shop_bob",
-      kind: "npc",
-      npcId: "npc_farmer_bob",
-      tx: 15,
-      ty: 26,
-      radiusTiles: 2.3,
-      label: "Farmer Bob",
-    },
-    {
-      id: "shop_jack",
-      kind: "npc",
-      npcId: "npc_lumberjack_jack",
-      tx: 6,
-      ty: 13,
-      radiusTiles: 2.3,
-      label: "Blacksmith Jack",
-    },
-  ];
+  const interactSpots: MapDef["interactSpots"] = [];
 
   return {
     id: "town",

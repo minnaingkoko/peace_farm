@@ -1,4 +1,4 @@
-import type { Season, Weather, ZoneId } from "@farm/shared";
+import { MAPS, type Season, type Weather, type ZoneId } from "@farm/shared";
 
 const SETTINGS_KEY = "meadowbrook_audio_settings";
 
@@ -192,13 +192,18 @@ export class AudioManager {
     minutesOfDay = 480,
     weather: Weather = "sunny"
   ): string {
+    const isIndoor = !!MAPS[zone]?.isIndoor;
     if (mode === "title") return "cozy_gentle_breeze.m4a";
-    if (weather === "rain" && zone !== "farmhouse") return "bloom_wishing_well.m4a";
+    if (weather === "rain" && !isIndoor) return "bloom_wishing_well.m4a";
     if (minutesOfDay >= 21 * 60) return "bloom_lullaby.m4a";
-    if (minutesOfDay >= 18 * 60 && zone !== "farmhouse") return "cozy_evening_harmony.m4a";
+    if (minutesOfDay >= 18 * 60 && !isIndoor) return "cozy_evening_harmony.m4a";
 
-    if (zone === "farmhouse") {
-      return season === "winter" ? "winter_cabin_comfort.m4a" : "bloom_flourish.m4a";
+    if (isIndoor) {
+      if (zone === "farmhouse") {
+        return season === "winter" ? "winter_cabin_comfort.m4a" : "bloom_flourish.m4a";
+      }
+      if (zone === "fin_cabin") return "cozy_beach_sea.m4a";
+      return "bloom_bloom.m4a";
     }
     if (zone === "beach") {
       return "cozy_beach_sea.m4a";
@@ -227,8 +232,9 @@ export class AudioManager {
     const track = this.pickTrackForContext(mode, zone, season, minutesOfDay, weather);
     this.desiredTrack = track;
 
+    const isIndoor = !!MAPS[zone]?.isIndoor;
     const rainMode: "none" | "outdoor" | "indoor" =
-      mode === "world" && weather === "rain" ? (zone === "farmhouse" ? "indoor" : "outdoor") : "none";
+      mode === "world" && weather === "rain" ? (isIndoor ? "indoor" : "outdoor") : "none";
     this.isRaining = rainMode !== "none";
     this.setRainMode(rainMode);
 
@@ -358,6 +364,33 @@ export class AudioManager {
     window.setTimeout(() => {
       this.playSfx("cozy_plant", 0.22, 0.1, 1.18, 0.18);
     }, 28);
+  }
+
+  /** Crisp wooden door latch + warm swing sound when entering a house or shop! */
+  public playDoorOpen(): void {
+    this.playSfx("equip", 0.42, 0.04, 0.85, 0.14);
+    window.setTimeout(() => {
+      this.playSfx("step_wood", 0.55, 0.05, 0.92, 0.22);
+    }, 55);
+  }
+
+  /** Soft wooden door shut sound when stepping back outside */
+  public playDoorClose(): void {
+    this.playSfx("step_wood", 0.48, 0.05, 0.78, 0.18);
+  }
+
+  /** Pleasant warm musical chime for indoor Piano or Guitar interactions! */
+  public playInstrumentNote(kind: "piano" | "guitar"): void {
+    const scale = [0.89, 1.0, 1.12, 1.26, 1.34, 1.5];
+    const p1 = scale[Math.floor(Math.random() * scale.length)];
+    const p2 = scale[Math.min(scale.length - 1, Math.floor(Math.random() * scale.length))];
+    if (kind === "piano") {
+      this.playSfx("cozy_pet", 0.48, 0.02, p1, 0.32);
+      window.setTimeout(() => this.playSfx("cozy_pet", 0.36, 0.02, p2, 0.36), 110);
+    } else {
+      this.playSfx("cozy_pop", 0.45, 0.03, p1 * 0.95, 0.26);
+      window.setTimeout(() => this.playSfx("cozy_emote", 0.32, 0.03, p2 * 0.95, 0.28), 90);
+    }
   }
 }
 

@@ -57,11 +57,27 @@ function isWaterLike(t: BaseTile | undefined): boolean {
   return t === "water" || t === "bridge_wood" || t === "bridge_stone" || t === "deck";
 }
 
+interface DoorOverlay {
+  container: Phaser.GameObjects.Container;
+  leaf: Phaser.GameObjects.Sprite;
+  warmGlow: Phaser.GameObjects.Rectangle;
+  floorSpill: Phaser.GameObjects.Rectangle;
+}
+
+interface FireplaceRef {
+  tx: number;
+  ty: number;
+  sprite: Phaser.GameObjects.Sprite;
+  lit: boolean;
+}
+
 export class MapRenderer {
   private scene: Phaser.Scene;
   private staticGroup: Phaser.GameObjects.GameObject[] = [];
   private farmlandSprites = new Map<string, { dry: Phaser.GameObjects.Image; wet: Phaser.GameObjects.Image }>();
   private interiorWindows: Phaser.GameObjects.Image[] = [];
+  private doorOverlays = new Map<string, DoorOverlay>();
+  private fireplaces: FireplaceRef[] = [];
   private mailboxBadge: Phaser.GameObjects.Container | null = null;
   public meadowFlowerCoords = new Set<string>();
   public glowLights: GlowLight[] = [];
@@ -78,6 +94,9 @@ export class MapRenderer {
     }
     this.staticGroup = [];
     this.interiorWindows = [];
+    this.doorOverlays.forEach((d) => d.container.destroy());
+    this.doorOverlays.clear();
+    this.fireplaces = [];
     this.mailboxBadge = null;
     this.meadowFlowerCoords.clear();
     this.farmlandSprites.forEach((pair) => {
@@ -86,6 +105,50 @@ export class MapRenderer {
     });
     this.farmlandSprites.clear();
     this.glowLights = [];
+  }
+
+  public playDoorOpen(warpId: string, onOpened?: () => void): void {
+    const ov = this.doorOverlays.get(warpId);
+    if (!ov) {
+      onOpened?.();
+      return;
+    }
+    ov.container.setVisible(true);
+    ov.warmGlow.setAlpha(0.58);
+    ov.floorSpill.setAlpha(0.26);
+    ov.leaf.setFrame(0);
+    ov.leaf.play("door_open");
+    this.scene.time.delayedCall(210, () => {
+      onOpened?.();
+    });
+  }
+
+  public playDoorClose(warpId: string): void {
+    const ov = this.doorOverlays.get(warpId);
+    if (!ov) return;
+    ov.container.setVisible(true);
+    ov.warmGlow.setAlpha(0.42);
+    ov.floorSpill.setAlpha(0.18);
+    ov.leaf.setFrame(5);
+    ov.leaf.play("door_close");
+    ov.leaf.once("animationcomplete", () => {
+      ov.container.setVisible(false);
+    });
+  }
+
+  public toggleFireplaceNear(tx: number, ty: number): boolean | null {
+    const fp = this.fireplaces.find((f) => Math.hypot(f.tx - tx, f.ty - ty) <= 2.4);
+    if (!fp) return null;
+    fp.lit = !fp.lit;
+    if (fp.lit) {
+      fp.sprite.clearTint();
+      fp.sprite.play("fireplace_burn");
+    } else {
+      fp.sprite.stop();
+      fp.sprite.setFrame(0);
+      fp.sprite.setTint(0x6e6058);
+    }
+    return fp.lit;
   }
 
   public setUnreadMail(hasUnread: boolean): void {
@@ -468,25 +531,72 @@ export class MapRenderer {
             cf.setTint(winterTint);
           }
           this.staticGroup.push(gBg, cf);
-        } else if (tile === "wood_floor") {
-          const img = this.scene.add.image(px, py, "wood_floor", (x + y) % 2 === 0 ? 0 : 1).setDepth(0);
+        } else if (
+          tile === "wood_floor" ||
+          tile === "wood_floor_dark" ||
+          tile === "stone_floor" ||
+          tile === "tile_checker" ||
+          tile === "tile_red"
+        ) {
+          // Wood_Floor_Tiles.png is 8 cols x 8 rows (2x2 pattern blocks per floor material!)
+          let fFrame = (y % 2) * 8 + 2 + (x % 2); // warm honey planks
+          if (tile === "wood_floor_dark") fFrame = (2 + (y % 2)) * 8 + (x % 2);
+          else if (tile === "stone_floor") fFrame = (4 + (y % 2)) * 8 + 4 + (x % 2);
+          else if (tile === "tile_checker") fFrame = (6 + (y % 2)) * 8 + 6 + (x % 2);
+          else if (tile === "tile_red") fFrame = (4 + (y % 2)) * 8 + 2 + (x % 2);
+          const img = this.scene.add.image(px, py, "wood_floor", fFrame).setDepth(0);
           this.staticGroup.push(img);
+
+          // Crisp recessed wooden doorframe trim on south indoor exit doorway opening!
+          if (map.isIndoor && y === map.height - 1) {
+            if (tileAt(x - 1, y) === "wall") {
+              this.staticGroup.push(this.scene.add.rectangle(px - 7, py, 3, 16, 0x6b4024).setDepth(3));
+            }
+            if (tileAt(x + 1, y) === "wall") {
+              this.staticGroup.push(this.scene.add.rectangle(px + 7, py, 3, 16, 0x6b4024).setDepth(3));
+            }
+            this.staticGroup.push(this.scene.add.rectangle(px, py + 7, 16, 2, 0xffd27a, 0.35).setDepth(2.5));
+          }
         } else if (tile === "wall") {
-          // Cozy timber interior architecture (warm plank north wall + clean dark-wood cutaway side/bottom trim!)
+          const theme = map.interiorTheme ?? "wood";
+          // Cozy themed interior north wall (rows 0..2)
           if (y <= 2 && x >= 1 && x <= map.width - 2) {
             if (y === 0) {
-              // Dark timber ceiling beam crown
               this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x26170e).setDepth(2));
               this.staticGroup.push(this.scene.add.rectangle(px, py + 5, 16, 6, 0x5c3720).setDepth(2.1));
             } else {
-              // Warm horizontal wood plank paneling (Wood_Wall_Fillers.png: 4 cols x 2 rows)
-              const wf = this.scene.add.image(px, py, "wood_wall_fill", (y - 1) * 4 + (x % 4)).setDepth(1.5);
-              this.staticGroup.push(wf);
+              if (theme === "stone") {
+                const sf = this.scene.add.image(px, py, "stone_wall_fill", (y - 1) * 2 + (x % 2)).setDepth(1.5);
+                this.staticGroup.push(sf);
+              } else if (theme === "brick") {
+                const bf = this.scene.add.image(px, py, "brick_wall_fill", (y - 1) * 2 + (x % 2)).setDepth(1.5);
+                this.staticGroup.push(bf);
+              } else if (theme === "plaster") {
+                // Warm cream plaster with decorative timber framing posts every 5 tiles!
+                const iwCol = x % 5 === 0 ? 7 : 1;
+                const iwRow = y === 1 ? 3 : 4;
+                const pf = this.scene.add.image(px, py, "interior_walls", iwRow * 14 + iwCol).setDepth(1.5);
+                this.staticGroup.push(pf);
+              } else {
+                const wf = this.scene.add.image(px, py, "wood_wall_fill", (y - 1) * 4 + (x % 4)).setDepth(1.5);
+                this.staticGroup.push(wf);
+              }
               if (y === 2) {
-                // Warm baseboard molding + soft floor shadow along bottom of north wall!
                 this.staticGroup.push(this.scene.add.rectangle(px, py + 7, 16, 2, 0x3b2213).setDepth(1.8));
                 this.staticGroup.push(this.scene.add.rectangle(px, py + 9, 16, 3, 0x000000, 0.22).setDepth(1.7));
               }
+            }
+          } else if (y > 2 && y < map.height - 1 && x > 0 && x < map.width - 1) {
+            // Interior architectural room divider wall (e.g. Bob's General Store <-> Living Quarters!)
+            const depth = y * TILE_SIZE + 12;
+            this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x4b2c1a).setDepth(depth));
+            this.staticGroup.push(this.scene.add.rectangle(px, py, 10, 16, 0x6d4226).setDepth(depth + 0.1));
+            this.staticGroup.push(this.scene.add.rectangle(px - 7.5, py, 1.5, 16, 0x26150c).setDepth(depth + 0.2));
+            this.staticGroup.push(this.scene.add.rectangle(px + 7.5, py, 1.5, 16, 0x26150c).setDepth(depth + 0.2));
+            if (tileAt(x, y + 1) !== "wall") {
+              // Warm timber archway end-cap & subtle floor shadow!
+              this.staticGroup.push(this.scene.add.rectangle(px, py + 7, 16, 3, 0x361e10).setDepth(depth + 0.3));
+              this.staticGroup.push(this.scene.add.rectangle(px, py + 10, 16, 4, 0x000000, 0.2).setDepth(1.4));
             }
           } else {
             // Clean dark cutaway border for left/right/bottom room edges with crisp inner wood trim!
@@ -568,6 +678,25 @@ export class MapRenderer {
             color: 0xffc864,
           });
         }
+      }
+    }
+
+    // 3b. Animated Exterior Building Door Overlays (swings open with warm indoor light spill!)
+    if (!map.isIndoor) {
+      for (const w of map.warps) {
+        if (!w.isDoor || !w.doorVisual) continue;
+        const darkBg = this.scene.add.rectangle(0, -8, 12, 15, 0x1e110a);
+        const warmGlow = this.scene.add.rectangle(0, -7, 10, 13, 0xffd275, 0.55);
+        const floorSpill = this.scene.add.rectangle(0, 4, 14, 7, 0xffd275, 0.25);
+        const leaf = this.scene.add
+          .sprite(0, 0, "prop_wood_door_anim", 0)
+          .setOrigin(0.5, 1)
+          .setDisplaySize(13, 16);
+        const container = this.scene.add
+          .container(w.doorVisual.x, w.doorVisual.y, [floorSpill, darkBg, warmGlow, leaf])
+          .setDepth(w.doorVisual.depth)
+          .setVisible(false);
+        this.doorOverlays.set(w.id, { container, leaf, warmGlow, floorSpill });
       }
     }
 
@@ -782,6 +911,7 @@ export class MapRenderer {
         }
         case "fireplace": {
           const sp = this.scene.add.sprite(px + 8, py + 8, "prop_fireplace_anim").play("fireplace_burn").setOrigin(0.5, 0.88).setDepth(depth);
+          this.fireplaces.push({ tx: p.tx, ty: p.ty, sprite: sp, lit: true });
           this.staticGroup.push(sp);
           this.glowLights.push({ x: px + 8, y: py - 2, radius: 78, color: 0xff9b42 });
           break;
@@ -800,7 +930,8 @@ export class MapRenderer {
           break;
         }
         case "rug": {
-          const sp = this.scene.add.image(px + 24, py + 16, "prop_carpets", "royal_rug").setOrigin(0.5, 0.5).setScale(1.45).setDepth(1);
+          const band = Math.max(0, Math.min(7, p.variant ?? 7));
+          const sp = this.scene.add.image(px + 24, py + 16, "prop_carpets", `rug_${band}`).setOrigin(0.5, 0.5).setScale(1.45).setDepth(1);
           this.staticGroup.push(sp);
           break;
         }
@@ -822,8 +953,148 @@ export class MapRenderer {
           break;
         }
         case "doormat": {
-          const sp = this.scene.add.image(px + 8, py - 5, "prop_carpets", "doormat_red").setOrigin(0.5, 0.5).setDepth(1.2);
+          const band = Math.max(0, Math.min(7, p.variant ?? 7));
+          const sp = this.scene.add.image(px + 8, py - 5, "prop_carpets", `mat_${band}`).setOrigin(0.5, 0.5).setDepth(1.2);
           this.staticGroup.push(sp);
+          break;
+        }
+        case "counter": {
+          const v = (p.variant ?? 0) % 3;
+          const sp = this.scene.add.image(px + 8, py + 1, "prop_furniture_other", `counter_${v}`).setOrigin(0.5, 0.88).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "desk": {
+          const v = (p.variant ?? 0) % 2;
+          const sp = this.scene.add.image(px + 8, py + 2, "prop_furniture_other", `desk_${v}`).setOrigin(0.5, 0.88).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "wardrobe": {
+          const v = (p.variant ?? 0) % 3;
+          const sp = this.scene.add.image(px + 8, py + 2, "prop_furniture_other", `wardrobe_${v}`).setOrigin(0.5, 0.9).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "stove": {
+          const v = (p.variant ?? 0) % 3;
+          const sp = this.scene.add.image(px, py + 2, "prop_kitchen", `stove_${v}`).setOrigin(0.5, 0.9).setDepth(depth);
+          this.staticGroup.push(sp);
+          if (v !== 2) this.glowLights.push({ x: px, y: py - 8, radius: 46, color: 0xff9a44 });
+          break;
+        }
+        case "sink": {
+          const v = (p.variant ?? 0) % 3;
+          const sp = this.scene.add.image(px, py + 2, "prop_kitchen", `sink_${v}`).setOrigin(0.5, 0.9).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "fridge": {
+          const sp = this.scene.add.image(px, py + 2, "prop_kitchen", "fridge_notes").setOrigin(0.5, 0.9).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "pot_rack": {
+          const sp = this.scene.add.image(px + 4, py + 6, "prop_kitchen", "pot_rack").setOrigin(0.5, 0.5).setDepth(2.6);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "clock_tall": {
+          const sp = this.scene.add.image(px, py + 2, "prop_clocks", "clock_tall").setOrigin(0.5, 0.9).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "clock_wall": {
+          const v = (p.variant ?? 0) % 4;
+          const sp = this.scene.add.image(px, py + 6, "prop_clocks", `clock_${v}`).setOrigin(0.5, 0.5).setDepth(2.6);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "lamp": {
+          const v = (p.variant ?? 0) % 4;
+          const sp = this.scene.add.image(px, py + 2, "prop_standing_lamps", `lamp_${v}`).setOrigin(0.5, 0.9).setDepth(depth);
+          this.staticGroup.push(sp);
+          this.glowLights.push({ x: px, y: py - 18, radius: 64, color: 0xffd27a });
+          break;
+        }
+        case "painting": {
+          const sp = this.scene.add.image(px, py - 1, "prop_indoor_decor", "painting").setOrigin(0.5, 0.5).setDepth(2.6);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "piano": {
+          const sp = this.scene.add.image(px + 8, py + 2, "prop_furniture_other", "piano").setOrigin(0.5, 0.9).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "guitar": {
+          const sp = this.scene.add.image(px, py + 2, "prop_furniture_other", "guitar").setOrigin(0.5, 0.88).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "anvil": {
+          const sp = this.scene.add.sprite(px, py - 2, "prop_anvil_anim").play("anvil_gleam").setOrigin(0.5, 0.78).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "furnace": {
+          const sp = this.scene.add.sprite(px, py + 2, "prop_furnace_anim").play("furnace_roar").setOrigin(0.5, 0.9).setDepth(depth);
+          this.staticGroup.push(sp);
+          this.glowLights.push({ x: px, y: py - 8, radius: 84, color: 0xff7b29 });
+          break;
+        }
+        case "grindstone": {
+          const sp = this.scene.add.image(px, py - 2, "prop_indoor_decor", "grindstone").setOrigin(0.5, 0.8).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "crate": {
+          const sp = this.scene.add.image(px, py - 2, "prop_indoor_decor", "crate").setOrigin(0.5, 0.8).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "barrel_produce": {
+          const sp = this.scene.add.image(px, py + 1, "prop_indoor_decor", "barrel_produce").setOrigin(0.5, 0.86).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "barrel_water": {
+          const sp = this.scene.add.image(px, py + 1, "prop_indoor_decor", "barrel_water").setOrigin(0.5, 0.86).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "barrel_fish": {
+          const sp = this.scene.add.image(px, py + 1, "prop_indoor_decor", "barrel_fish").setOrigin(0.5, 0.86).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "keg": {
+          const sp = this.scene.add.image(px, py + 2, "prop_indoor_decor", "keg").setOrigin(0.5, 0.88).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "stool": {
+          const sp = this.scene.add.image(px, py - 2, "prop_indoor_decor", "stool").setOrigin(0.5, 0.8).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "indoor_bench": {
+          const sp = this.scene.add.image(px + 8, py - 2, "prop_indoor_decor", "indoor_bench").setOrigin(0.5, 0.8).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "indoor_sign": {
+          const sp = this.scene.add.image(px, py - 1, "prop_indoor_decor", "indoor_sign").setOrigin(0.5, 0.82).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "table_item": {
+          const v = (p.variant ?? 0) % 6;
+          const sp = this.scene.add.image(px, py - 11, "prop_placeable_deco", `item_${v}`).setOrigin(0.5, 0.5).setScale(0.78).setDepth(depth + 5);
+          this.staticGroup.push(sp);
+          if (v === 2) {
+            this.glowLights.push({ x: px, y: py - 13, radius: 34, color: 0xffcc66 });
+          }
           break;
         }
         case "plant": {

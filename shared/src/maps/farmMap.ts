@@ -120,11 +120,10 @@ export function createFarmMap(): MapDef {
     { kind: "mailbox", tx: 5, ty: 10, solid: true, label: "Mailbox" },
     { kind: "farm_bell", tx: 28, ty: 13, solid: true, label: "Farm Bell" },
 
-    // Farmhouse cozy yard details
+    // Farmhouse cozy yard details (beehive relocated to sunny pondside wildflower nook!)
     { kind: "flower_barrel", tx: 4, ty: 9, variant: 1, solid: true },
     { kind: "flower_barrel", tx: 10, ty: 9, variant: 3, solid: true },
     { kind: "wood_pile", tx: 4, ty: 7, solid: true },
-    { kind: "beehive", tx: 13, ty: 9, solid: true },
     // White picket fence framing farmhouse front yard
     { kind: "white_fence", tx: 4, ty: 12, solid: true },
     { kind: "white_fence", tx: 5, ty: 12, solid: true },
@@ -171,7 +170,12 @@ export function createFarmMap(): MapDef {
     { kind: "boulder", tx: 15, ty: 4, variant: 1, solid: true },
     { kind: "boulder", tx: 37, ty: 21, variant: 0, solid: true },
     { kind: "boulder", tx: 6, ty: 30, variant: 2, solid: true },
-    { kind: "boulder", tx: 27, ty: 27, variant: 1, solid: true },
+    { kind: "boulder", tx: 28, ty: 28, variant: 1, solid: true },
+    // Sunny pondside wildflower bee garden (peaceful & far from farmhouse doorstep!)
+    { kind: "beehive", tx: 26, ty: 26, solid: true, label: "Beehive" },
+    { kind: "flower", tx: 25, ty: 26, variant: 1 },
+    { kind: "flower", tx: 27, ty: 26, variant: 4 },
+    { kind: "flower", tx: 26, ty: 25, variant: 2 },
     { kind: "fallen_log", tx: 1, ty: 27, variant: 0, solid: true, solidW: 2 },
     { kind: "fallen_log", tx: 17, ty: 31, variant: 1, solid: true, solidW: 2 },
     { kind: "stump_decor", tx: 7, ty: 28, variant: 0, solid: true },
@@ -238,12 +242,14 @@ export function createFarmMap(): MapDef {
   const warps: MapDef["warps"] = [
     {
       id: "enter_farmhouse",
-      rect: { x: 6, y: 9, w: 2, h: 1 },
+      rect: { x: 7, y: 9, w: 1, h: 1 },
       targetZone: "farmhouse",
-      targetTx: 7,
-      targetTy: 10,
+      targetTx: 8,
+      targetTy: 11,
       targetFacing: "up",
       isDoor: true,
+      doorLabel: "Enter Farmhouse",
+      doorVisual: { x: 5 * 16 + 40, y: 10 * 16 - 16, depth: 10 * 16 - 1 },
     },
     {
       id: "to_town",
@@ -295,6 +301,15 @@ export function createFarmMap(): MapDef {
       ty: 15,
       radiusTiles: 2.2,
       label: "Feed Trough",
+    },
+    {
+      id: "beehive_inspect",
+      kind: "inspect",
+      tx: 26,
+      ty: 26,
+      radiusTiles: 2.0,
+      label: "Check Beehive",
+      message: "Golden meadow bees are happily buzzing around the pondside wildflowers!",
     },
   ];
 

@@ -12,7 +12,7 @@ export interface NpcDialogProfile {
 export const NPC_PROFILES: Record<string, NpcDialogProfile> = {
   npc_farmer_bob: {
     spritePath: "/assets/sprites/npcs/Farmer_Bob.png",
-    roleTitle: "Blossom Market",
+    roleTitle: "General Store",
     shopButtonLabel: "Seed Shop",
     shopIcon: "seed",
     portraitBg: "radial-gradient(circle at 50% 58%, #9ad470 0%, #528e42 100%)",
@@ -26,10 +26,17 @@ export const NPC_PROFILES: Record<string, NpcDialogProfile> = {
   },
   npc_fisherman_fin: {
     spritePath: "/assets/sprites/npcs/Fisherman_Fin.png",
-    roleTitle: "Sunny Cove Pier",
+    roleTitle: "Tackle Cabin",
     shopButtonLabel: "Fish Market",
     shopIcon: "fish",
     portraitBg: "radial-gradient(circle at 50% 58%, #77c6eb 0%, #2d6fa3 100%)",
+  },
+  npc_chef_chloe: {
+    spritePath: "/assets/sprites/npcs/Chef_Chloe.png",
+    roleTitle: "Village Bakery",
+    shopButtonLabel: "Bakery Menu",
+    shopIcon: "apple",
+    portraitBg: "radial-gradient(circle at 50% 58%, #f5b3c4 0%, #a84964 100%)",
   },
 };
 
@@ -72,7 +79,26 @@ export function buildNpcConversation(npcId: string, ctx: DialogContext): string[
       "If you and your friends plant together, you can harvest a whole field before noon.",
       "Strawberries, Blueberries, and Cranberries keep regrowing after your first harvest!",
       "Always keep a bundle of Hay handy if you have hungry animals waiting in your pasture.",
-      "The fountain square looks lively today. Come browse seeds whenever you're ready!"
+      "Feel free to peek into our family parlor through the archway—my piano still sounds sweet!"
+    );
+  } else if (npcId === "npc_chef_chloe") {
+    if (weather === "rain") {
+      lines.push("Rain tapping on the roof makes the oven feel extra cozy! Want a cup of Spiced Apple Cider?");
+    } else if (weather === "snow") {
+      lines.push("Come warm up by the brick ovens! Nothing beats hot cider on a snowy day.");
+    } else if (isMorning) {
+      lines.push(`Good morning! I just pulled fresh cheese and fried eggs off the skillet for ${farmName}.`);
+    } else if (isEvening) {
+      lines.push("Evening baking smells wonderful across the bridge. Stock up on snacks before tomorrow's work!");
+    } else {
+      lines.push("Welcome to my kitchen! Homemade food fills your energy right back up in the fields.");
+    }
+
+    lines.push(
+      "Try eating a Sunny Fried Egg or Wild Honey Jar right from your hotbar whenever your energy runs low!",
+      "My cottage sits just over the stone bridge—I love listening to the river while kneading dough.",
+      "Feel free to strum my acoustic guitar in the corner while your cider cools!",
+      "Bring by any fresh produce or eggs you want to sell—I'm always baking something new."
     );
   } else if (npcId === "npc_lumberjack_jack") {
     if (weather === "rain") {

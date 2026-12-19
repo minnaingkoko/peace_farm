@@ -3,6 +3,7 @@ import {
   CRAFTING_RECIPES,
   EMOTES,
   formatTime,
+  getBakeryStock,
   getGeneralStoreStock,
   getItemDef,
   MAPS,
@@ -443,7 +444,15 @@ export class HudManager {
     const chips: string[] = [];
     st.players?.forEach((p: any) => {
       const zSprite: UiSpriteKind =
-        p.zone === "farm" ? "carrot" : p.zone === "farmhouse" ? "chest" : p.zone === "town" ? "apple" : "fish";
+        p.zone === "farm"
+          ? "carrot"
+          : p.zone === "farmhouse" || p.zone === "village_study"
+          ? "chest"
+          : p.zone === "beach" || p.zone === "fin_cabin"
+          ? "fish"
+          : p.zone === "jack_forge"
+          ? "pickaxe"
+          : "apple";
       const sleepTxt = p.inBed ? ` <span style="color:#9ed0ff;">Zzz</span>` : "";
       chips.push(`<div class="player-chip">${renderUiSpriteHtml(zSprite, 14)} <span>${this.esc(p.name)}${sleepTxt}</span></div>`);
     });
@@ -927,7 +936,7 @@ export class HudManager {
     let bodyHtml = "";
 
     if (m.tab === "buy") {
-      const stock = getGeneralStoreStock(st.season as Season);
+      const stock = m.role === "bakery" ? getBakeryStock() : getGeneralStoreStock(st.season as Season);
       bodyHtml = `<div class="shop-list">${stock
         .map((offer) => {
           const def = getItemDef(offer.itemId);
@@ -1036,7 +1045,15 @@ export class HudManager {
       `;
     }
 
-    const npcIcon: UiSpriteKind = m.role === "carpenter" ? "pickaxe" : m.role === "fisherman" ? "fish" : "seed";
+    const npcIcon: UiSpriteKind =
+      m.role === "carpenter"
+        ? "pickaxe"
+        : m.role === "fisherman"
+        ? "fish"
+        : m.role === "bakery"
+        ? "apple"
+        : "seed";
+    const buyTabLabel = m.role === "bakery" ? "Bakery Menu" : "Buy Seeds & Goods";
 
     this.modalHost.innerHTML = `
       <div class="modal-backdrop" id="modal-bg">
@@ -1049,7 +1066,7 @@ export class HudManager {
             </div>
           </div>
           <div class="modal-tabs">
-            ${m.role !== "carpenter" ? `<button class="pixel-btn small ${m.tab === "buy" ? "green" : "secondary"}" data-stab="buy">Buy Seeds & Goods</button>` : ""}
+            ${m.role !== "carpenter" ? `<button class="pixel-btn small ${m.tab === "buy" ? "green" : "secondary"}" data-stab="buy">${buyTabLabel}</button>` : ""}
             <button class="pixel-btn small ${m.tab === "sell" ? "green" : "secondary"}" data-stab="sell">Sell Items${bonusFish ? " (+10% Fish)" : ""}</button>
             ${m.role === "carpenter" ? `<button class="pixel-btn small ${m.tab === "upgrades" ? "green" : "secondary"}" data-stab="upgrades">Upgrades & Animals</button>` : ""}
           </div>

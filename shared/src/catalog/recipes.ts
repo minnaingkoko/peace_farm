@@ -106,3 +106,12 @@ export function getGeneralStoreStock(season: Season): ShopStockItem[] {
 
   return [...seasonalSeeds, ...supplies];
 }
+
+export function getBakeryStock(): ShopStockItem[] {
+  return [
+    { itemId: "fried_egg", price: ITEMS_BY_ID.fried_egg.buyPrice ?? 65, tag: "+45 EN" },
+    { itemId: "farm_cheese", price: ITEMS_BY_ID.farm_cheese.buyPrice ?? 95, tag: "+58 EN" },
+    { itemId: "wild_honey", price: ITEMS_BY_ID.wild_honey.buyPrice ?? 120, tag: "+72 EN" },
+    { itemId: "apple_cider", price: ITEMS_BY_ID.apple_cider.buyPrice ?? 145, tag: "+90 EN" },
+  ];
+}

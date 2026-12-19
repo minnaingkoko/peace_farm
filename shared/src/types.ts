@@ -1,4 +1,13 @@
-export type ZoneId = "farm" | "farmhouse" | "town" | "beach";
+export type ZoneId =
+  | "farm"
+  | "farmhouse"
+  | "town"
+  | "beach"
+  | "bob_shop"
+  | "jack_forge"
+  | "fin_cabin"
+  | "chloe_cottage"
+  | "village_study";
 export type Season = "spring" | "summer" | "autumn" | "winter";
 export type Weather = "sunny" | "rain" | "windy" | "snow";
 export type Facing = "down" | "up" | "left" | "right";
@@ -195,7 +204,10 @@ export interface EffectBroadcast {
     | "ship"
     | "fish_catch"
     | "eat"
-    | "place";
+    | "place"
+    | "anvil"
+    | "music"
+    | "hearth";
   tx: number;
   ty: number;
   x?: number;

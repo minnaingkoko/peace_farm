@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import type { Season, Weather, ZoneId } from "@farm/shared";
+import { MAPS, type Season, type Weather, type ZoneId } from "@farm/shared";
 import type { GlowLight } from "./MapRenderer.ts";
 
 interface RainDrop {
@@ -104,7 +104,7 @@ export class LightingWeather {
     weather: Weather,
     lights: GlowLight[]
   ): void {
-    this.isIndoor = zone === "farmhouse";
+    this.isIndoor = !!MAPS[zone]?.isIndoor;
     this.worldW = worldW;
     this.worldH = worldH;
     this.season = season;

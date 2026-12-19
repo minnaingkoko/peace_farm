@@ -4,12 +4,24 @@ import { createFarmMap } from "./farmMap.ts";
 import { createFarmhouseMap } from "./farmhouseMap.ts";
 import { createTownMap } from "./townMap.ts";
 import { createBeachMap } from "./beachMap.ts";
+import {
+  createBobShopMap,
+  createJackForgeMap,
+  createFinCabinMap,
+  createChloeCottageMap,
+  createVillageStudyMap,
+} from "./interiors.ts";
 
 export const MAPS: Record<ZoneId, MapDef> = {
   farm: createFarmMap(),
   farmhouse: createFarmhouseMap(),
   town: createTownMap(),
   beach: createBeachMap(),
+  bob_shop: createBobShopMap(),
+  jack_forge: createJackForgeMap(),
+  fin_cabin: createFinCabinMap(),
+  chloe_cottage: createChloeCottageMap(),
+  village_study: createVillageStudyMap(),
 };
 
 function pointInRect(tx: number, ty: number, r: RectTiles): boolean {
@@ -36,12 +48,11 @@ export function isStaticSolidTile(zone: ZoneId, tx: number, ty: number): boolean
     return true;
   }
 
-  const isDoorWarp = m.warps.some((w) => w.isDoor && pointInRect(tx, ty, w.rect));
-
+  // Exterior building doors stay SOLID while closed so players open them via F, click, or pushing up!
   for (const b of m.buildings) {
     for (const r of b.solidRects) {
       if (pointInRect(tx, ty, r)) {
-        if (!isDoorWarp) return true;
+        return true;
       }
     }
   }
@@ -80,6 +91,28 @@ export function findWarpAt(zone: ZoneId, tx: number, ty: number): WarpPoint | un
   return MAPS[zone].warps.find((w) => pointInRect(tx, ty, w.rect));
 }
 
+/** Find a nearby door warp within `maxDist` tiles of (tx, ty) */
+export function findDoorWarpNear(
+  zone: ZoneId,
+  tx: number,
+  ty: number,
+  maxDist = 1.85
+): WarpPoint | undefined {
+  let best: WarpPoint | undefined;
+  let bestD = maxDist;
+  for (const w of MAPS[zone].warps) {
+    if (!w.isDoor) continue;
+    const cx = w.rect.x + (w.rect.w - 1) * 0.5;
+    const cy = w.rect.y + (w.rect.h - 1) * 0.5;
+    const d = Math.hypot(tx - cx, ty - cy);
+    if (d <= bestD) {
+      bestD = d;
+      best = w;
+    }
+  }
+  return best;
+}
+
 export function getSurfaceAt(zone: ZoneId, tx: number, ty: number): FootstepSurface {
   if (!isInBounds(zone, tx, ty)) return "grass";
   const tile = MAPS[zone].tiles[ty][tx];
@@ -90,8 +123,12 @@ export function getSurfaceAt(zone: ZoneId, tx: number, ty: number): FootstepSurf
     case "bridge_stone":
     case "hill_stairs":
     case "plaza_stairs":
+    case "stone_floor":
+    case "tile_checker":
+    case "tile_red":
       return "stone";
     case "wood_floor":
+    case "wood_floor_dark":
     case "bridge_wood":
     case "deck":
       return "wood";

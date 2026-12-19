@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import {
   CROPS_BY_ID,
+  findDoorWarpNear,
   findWarpAt,
   getItemDef,
   getSurfaceAt,
@@ -18,6 +19,7 @@ import {
   type Facing,
   type PlayerAnim,
   type Season,
+  type WarpPoint,
   type Weather,
   type ZoneId,
 } from "@farm/shared";
@@ -86,6 +88,7 @@ export class WorldScene extends Phaser.Scene {
   private localFacing: Facing = "down";
   private isWarping = false;
   private warpCooldownUntil = 0;
+  private doorPushAccum = 0;
   private moveSendAccum = 0;
   private footstepAccum = 0;
   private rustleCooldownUntil = 0;
@@ -243,7 +246,12 @@ export class WorldScene extends Phaser.Scene {
       }
 
       if (pointer.rightButtonDown()) {
-        this.net.sendInteract(tx, ty);
+        const clickedDoor = this.findClickedDoor(tx, ty);
+        if (clickedDoor) {
+          this.triggerDoorWarp(clickedDoor);
+        } else {
+          this.net.sendInteract(tx, ty);
+        }
       } else {
         this.triggerPrimaryUse(tx, ty);
       }
@@ -251,6 +259,13 @@ export class WorldScene extends Phaser.Scene {
 
     this.keys.f.on("down", () => {
       if (this.isModalOpen || this.isInputFocused() || this.fishing.phase !== "idle") return;
+      const ptx = Math.floor(this.localX / TILE_SIZE);
+      const pty = Math.floor(this.localY / TILE_SIZE);
+      const nearbyDoor = findDoorWarpNear(this.currentZone, ptx, pty, 1.55);
+      if (nearbyDoor) {
+        this.triggerDoorWarp(nearbyDoor);
+        return;
+      }
       const target = this.findBestInteractTarget();
       this.net.sendInteract(target.tx, target.ty);
     });
@@ -335,33 +350,88 @@ export class WorldScene extends Phaser.Scene {
     return facing;
   }
 
+  private findClickedDoor(tx: number, ty: number): WarpPoint | undefined {
+    const ptx = Math.floor(this.localX / TILE_SIZE);
+    const pty = Math.floor(this.localY / TILE_SIZE);
+    const door = findDoorWarpNear(this.currentZone, tx, ty, 1.5);
+    if (!door) return undefined;
+    const dcx = door.rect.x + (door.rect.w - 1) * 0.5;
+    const dcy = door.rect.y + (door.rect.h - 1) * 0.5;
+    if (Math.hypot(ptx - dcx, pty - dcy) <= 2.4) return door;
+    return undefined;
+  }
+
+  private triggerDoorWarp(warp: WarpPoint): void {
+    if (this.isWarping || performance.now() < this.warpCooldownUntil) return;
+    this.isWarping = true;
+    this.doorPushAccum = 0;
+    this.warpCooldownUntil = performance.now() + 950;
+    audioManager.playDoorOpen();
+
+    const isExteriorDoor = !MAPS[this.currentZone]?.isIndoor && !!warp.doorVisual;
+    if (isExteriorDoor) {
+      this.mapRenderer.playDoorOpen(warp.id, () => {
+        this.juice.playDoorFade(() => {
+          this.net.sendWarp(warp.id);
+        });
+      });
+    } else {
+      this.juice.playDoorFade(() => {
+        this.net.sendWarp(warp.id);
+      });
+    }
+    this.time.delayedCall(1400, () => {
+      this.isWarping = false;
+    });
+  }
+
   private triggerPrimaryUse(tx: number, ty: number): void {
     const now = performance.now();
     if (now - this.lastActionTime < 220) return;
     this.lastActionTime = now;
 
-    // Clicking directly on a nearby villager or key farm fixture interacts cleanly instead of swinging a tool!
+    // 1. Clicking a nearby house/shop door opens it with a wooden swing animation!
+    const clickedDoor = this.findClickedDoor(tx, ty);
+    if (clickedDoor) {
+      this.triggerDoorWarp(clickedDoor);
+      return;
+    }
+
+    // 2. Clicking a nearby villager (even across a 1-tile shop counter!) opens their Stardew dialogue!
     const ptx = Math.floor(this.localX / TILE_SIZE);
     const pty = Math.floor(this.localY / TILE_SIZE);
-    const clickedNpc = MAPS[this.currentZone].npcs.find(
-      (n) => Math.hypot(n.tx - tx, n.ty - ty) <= 1.25 && Math.hypot(n.tx - ptx, n.ty - pty) <= 2.8
+    const map = MAPS[this.currentZone];
+    const clickedNpc = map.npcs.find(
+      (n) => Math.hypot(n.tx - tx, n.ty - ty) <= 1.65 && Math.hypot(n.tx - ptx, n.ty - pty) <= 3.2
     );
     if (clickedNpc) {
       this.net.sendInteract(clickedNpc.tx, clickedNpc.ty);
       return;
     }
-    if (this.currentZone === "farm") {
-      const farmFixtures: Array<[number, number]> = [
-        [15, 9], // Shipping Bin
-        [5, 10], // Mailbox
-        [28, 13], // Farm Bell
-      ];
-      for (const [fx, fy] of farmFixtures) {
-        if (Math.hypot(fx - tx, fy - ty) <= 1.1 && Math.hypot(fx - ptx, fy - pty) <= 2.2) {
-          this.net.sendInteract(fx, fy);
-          return;
-        }
-      }
+
+    // 3. Clicking any nearby interactive fixture (Shipping Bin, Mailbox, Bell, Bed, Piano, Anvil, Fireplace, Bookshelf, etc.)
+    const clickedSpot = map.interactSpots.find(
+      (s) =>
+        s.kind !== "npc" &&
+        Math.hypot(s.tx - tx, s.ty - ty) <= 1.5 &&
+        Math.hypot(s.tx - ptx, s.ty - pty) <= s.radiusTiles + 0.35
+    );
+    if (clickedSpot) {
+      this.net.sendInteract(clickedSpot.tx, clickedSpot.ty);
+      return;
+    }
+
+    // 4. Clicking a readable wooden sign
+    const clickedSign = map.props.find(
+      (pr) =>
+        pr.kind === "sign" &&
+        pr.label &&
+        Math.hypot(pr.tx - tx, pr.ty - ty) <= 1.2 &&
+        Math.hypot(pr.tx - ptx, pr.ty - pty) <= 2.3
+    );
+    if (clickedSign) {
+      this.net.sendInteract(clickedSign.tx, clickedSign.ty);
+      return;
     }
 
     const lp = this.net.localPlayer;
@@ -428,15 +498,30 @@ export class WorldScene extends Phaser.Scene {
 
         if (sessionId === this.net.sessionId) {
           if (player.zone !== this.currentZone) {
+            const wasIndoor = !!MAPS[this.currentZone]?.isIndoor;
             this.currentZone = player.zone as ZoneId;
             this.localX = player.x;
             this.localY = player.y;
             if (player.facing) this.localFacing = player.facing as Facing;
             this.isWarping = false;
-            this.warpCooldownUntil = performance.now() + 450;
+            this.doorPushAccum = 0;
+            this.warpCooldownUntil = performance.now() + 500;
             v.setPosition(player.x, player.y);
             this.rebuildZoneView();
             this.cameras.main.centerOn(player.x, player.y);
+            // Stepping back outside plays the wooden door swinging shut behind you!
+            if (wasIndoor && !MAPS[this.currentZone]?.isIndoor) {
+              const exitDoor = findDoorWarpNear(
+                this.currentZone,
+                Math.floor(player.x / TILE_SIZE),
+                Math.floor(player.y / TILE_SIZE) - 1,
+                1.6
+              );
+              if (exitDoor) {
+                this.mapRenderer.playDoorClose(exitDoor.id);
+                audioManager.playDoorClose();
+              }
+            }
           } else if (!this.isWarping && Math.hypot(player.x - this.localX, player.y - this.localY) > 72) {
             // Authoritative snap (e.g., morning reset)
             this.localX = player.x;
@@ -557,6 +642,17 @@ export class WorldScene extends Phaser.Scene {
     // Wire server events
     this.net.onEffect = (fx: EffectBroadcast) => {
       if (fx.zone !== this.currentZone) return;
+      if (fx.kind === "hearth") {
+        const isLit = this.mapRenderer.toggleFireplaceNear(fx.tx, fx.ty);
+        if (isLit !== null) {
+          this.juice.spawnFloatText(
+            fx.tx * TILE_SIZE + 16,
+            fx.ty * TILE_SIZE,
+            isLit ? "Hearth Lit!" : "Hearth Doused",
+            isLit ? "#ffb366" : "#b8b0a8"
+          );
+        }
+      }
       this.juice.handleBroadcastEffect(fx, fx.playerId === this.net.sessionId);
     };
     this.net.onFishOffer = (offer) => {
@@ -629,6 +725,8 @@ export class WorldScene extends Phaser.Scene {
           ? "npc_bob_idle"
           : npc.id === "npc_lumberjack_jack"
           ? "npc_jack_idle"
+          : npc.id === "npc_chef_chloe"
+          ? "npc_chloe_idle"
           : "npc_fin_idle";
       const sp = this.add
         .sprite(px, py - 4, npc.textureKey, 0)
@@ -1064,7 +1162,26 @@ export class WorldScene extends Phaser.Scene {
       const nx = this.localX + dx;
       if (!this.collidesAt(nx, this.localY)) this.localX = nx;
       const ny = this.localY + dy;
-      if (!this.collidesAt(this.localX, ny)) this.localY = ny;
+      const blockedY = this.collidesAt(this.localX, ny);
+      if (!blockedY) {
+        this.localY = ny;
+        this.doorPushAccum = 0;
+      } else if (vy < 0 && !this.isWarping && performance.now() > this.warpCooldownUntil) {
+        // Classic Stardew feel: intentionally pushing up against a closed exterior door swings it open!
+        const checkTx = Math.floor(this.localX / TILE_SIZE);
+        const checkTy = Math.floor((ny - 3) / TILE_SIZE);
+        const pushedDoor = findWarpAt(this.currentZone, checkTx, checkTy);
+        if (pushedDoor?.isDoor && !MAPS[this.currentZone]?.isIndoor) {
+          this.doorPushAccum += deltaMs;
+          if (this.doorPushAccum >= 130) {
+            this.triggerDoorWarp(pushedDoor);
+          }
+        } else {
+          this.doorPushAccum = 0;
+        }
+      } else {
+        this.doorPushAccum = 0;
+      }
 
       localVis.setPosition(this.localX, this.localY);
 
@@ -1098,24 +1215,31 @@ export class WorldScene extends Phaser.Scene {
         audioManager.playSfx(sfx, 0.28, 0.1);
       }
 
-      // Warp check!
+      // Warp check (road borders & stepping south onto an indoor exit mat!)
       if (!this.isWarping && performance.now() > this.warpCooldownUntil) {
         const tx = Math.floor(this.localX / TILE_SIZE);
         const ty = Math.floor(this.localY / TILE_SIZE);
         const warp = findWarpAt(this.currentZone, tx, ty);
         if (warp) {
-          this.isWarping = true;
-          this.warpCooldownUntil = performance.now() + 900;
-          audioManager.playSfx(warp.isDoor ? "step_wood" : "step_grass", 0.5);
-          this.juice.playDoorFade(() => {
-            this.net.sendWarp(warp.id);
-          });
-          // Safety unlock in case a warp is ever rejected
-          this.time.delayedCall(1200, () => {
-            this.isWarping = false;
-          });
+          if (warp.isDoor) {
+            if (MAPS[this.currentZone]?.isIndoor && vy > 0) {
+              this.triggerDoorWarp(warp);
+            }
+          } else {
+            this.isWarping = true;
+            this.warpCooldownUntil = performance.now() + 900;
+            audioManager.playSfx("step_grass", 0.5);
+            this.juice.playDoorFade(() => {
+              this.net.sendWarp(warp.id);
+            });
+            this.time.delayedCall(1200, () => {
+              this.isWarping = false;
+            });
+          }
         }
       }
+    } else {
+      this.doorPushAccum = 0;
     }
 
     localVis.setMotion(this.localFacing, moving, !!lp.inBed && !moving, lp.toolTier || 0);
@@ -1178,15 +1302,22 @@ export class WorldScene extends Phaser.Scene {
     const inRange = Math.hypot(tx - ptx, ty - pty) <= 2.6;
     const map = MAPS[this.currentZone];
 
-    // Show subtle pointer cursor when hovering a nearby villager (no overlapping text box!)
+    // Show subtle pointer cursor when hovering a nearby villager, door, or interactive fixture!
     const hoveringNpc = map.npcs.some(
-      (n) => Math.hypot(n.tx - tx, n.ty - ty) <= 1.25 && Math.hypot(n.tx - ptx, n.ty - pty) <= 2.8
+      (n) => Math.hypot(n.tx - tx, n.ty - ty) <= 1.65 && Math.hypot(n.tx - ptx, n.ty - pty) <= 3.2
+    );
+    const hoveringDoor = !!this.findClickedDoor(tx, ty);
+    const hoveringSpot = map.interactSpots.some(
+      (s) =>
+        s.kind !== "npc" &&
+        Math.hypot(s.tx - tx, s.ty - ty) <= 1.4 &&
+        Math.hypot(s.tx - ptx, s.ty - pty) <= s.radiusTiles + 0.3
     );
     if (this.game.canvas) {
-      this.game.canvas.style.cursor = hoveringNpc ? "pointer" : "default";
+      this.game.canvas.style.cursor = hoveringNpc || hoveringDoor || hoveringSpot ? "pointer" : "default";
     }
 
-    if (inRange && !hoveringNpc) {
+    if (inRange && !hoveringNpc && !hoveringDoor && !hoveringSpot) {
       const lp = this.net.localPlayer;
       const slot = lp?.inventory?.[lp.selectedSlot];
       const def = slot?.itemId ? getItemDef(slot.itemId) : undefined;
@@ -1255,11 +1386,27 @@ export class WorldScene extends Phaser.Scene {
       }
     }
 
-    // Nearby context interact prompt (skip NPCs so nothing ever overlaps their nameplate!)
+    // Nearby context interact prompt (doors, interior fixtures, farm props & signs — skip NPCs so nothing ever overlaps their nameplate!)
     let nearestLabel = "";
     let nearestX = 0;
     let nearestY = 0;
     let bestD = 999;
+
+    for (const w of map.warps) {
+      if (!w.isDoor || !w.doorLabel) continue;
+      const dcx = w.rect.x + (w.rect.w - 1) * 0.5;
+      const dcy = w.rect.y + (w.rect.h - 1) * 0.5;
+      const d = Math.hypot(ptx - dcx, pty - dcy);
+      const maxPromptDist = map.isIndoor ? 1.45 : 1.85;
+      if (d <= maxPromptDist && d < bestD) {
+        bestD = d;
+        nearestLabel = `[F] ${w.doorLabel}`;
+        nearestX = (dcx + 0.5) * TILE_SIZE;
+        nearestY = map.isIndoor
+          ? (w.rect.y + 1.85) * TILE_SIZE
+          : (w.rect.y - 0.9) * TILE_SIZE;
+      }
+    }
 
     for (const spot of map.interactSpots) {
       if (spot.kind === "npc") continue;
