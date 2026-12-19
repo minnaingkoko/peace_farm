@@ -26,7 +26,15 @@ export function isStaticSolidTile(zone: ZoneId, tx: number, ty: number): boolean
   if (!isInBounds(zone, tx, ty)) return true;
 
   const base = m.tiles[ty][tx];
-  if (base === "water" || base === "wall" || base === "cliff") return true;
+  if (
+    base === "water" ||
+    base === "wall" ||
+    base === "cliff" ||
+    base === "hill_wall" ||
+    base === "plaza_wall"
+  ) {
+    return true;
+  }
 
   const isDoorWarp = m.warps.some((w) => w.isDoor && pointInRect(tx, ty, w.rect));
 
@@ -77,8 +85,11 @@ export function getSurfaceAt(zone: ZoneId, tx: number, ty: number): FootstepSurf
   const tile = MAPS[zone].tiles[ty][tx];
   switch (tile) {
     case "cobble":
+    case "cobble_warm":
     case "pavement":
     case "bridge_stone":
+    case "hill_stairs":
+    case "plaza_stairs":
       return "stone";
     case "wood_floor":
     case "bridge_wood":

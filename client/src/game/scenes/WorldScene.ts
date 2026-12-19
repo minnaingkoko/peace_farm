@@ -5,12 +5,14 @@ import {
   getItemDef,
   getSurfaceAt,
   hasAdjacentWater,
+  isFarmableTile,
   isStaticSolidTile,
   isWaterTile,
   MAPS,
   PLAYER_SPEED,
   PLAYER_SPRINT_SPEED,
   TILE_SIZE,
+  tileKey,
   type Appearance,
   type EffectBroadcast,
   type Facing,
@@ -36,6 +38,7 @@ interface CropVisual {
 
 interface WorldObjVisual {
   sprite: Phaser.GameObjects.Sprite;
+  shadow?: Phaser.GameObjects.Ellipse;
   kind: string;
   tx: number;
   ty: number;
@@ -43,6 +46,7 @@ interface WorldObjVisual {
 
 interface AnimalVisual {
   sprite: Phaser.GameObjects.Sprite;
+  shadow: Phaser.GameObjects.Ellipse;
   produceBadge: Phaser.GameObjects.Container;
   targetX: number;
   targetY: number;
@@ -242,7 +246,7 @@ export class WorldScene extends Phaser.Scene {
 
     this.keys.f.on("down", () => {
       if (this.isModalOpen || this.isInputFocused() || this.fishing.phase !== "idle") return;
-      const target = this.getFacingTile();
+      const target = this.findBestInteractTarget();
       this.net.sendInteract(target.tx, target.ty);
     });
 
@@ -266,6 +270,66 @@ export class WorldScene extends Phaser.Scene {
     return { tx: ptx + dx, ty: pty + dy };
   }
 
+  /** Forgiving Stardew-style interact target resolver: checks facing tile, feet tile, then nearest adjacent interactable! */
+  private findBestInteractTarget(): { tx: number; ty: number } {
+    const facing = this.getFacingTile();
+    const ptx = Math.floor(this.localX / TILE_SIZE);
+    const pty = Math.floor(this.localY / TILE_SIZE);
+
+    const hasInteractiveAt = (tx: number, ty: number): boolean => {
+      let found = false;
+      this.worldObjs.forEach((o) => {
+        if (o.tx === tx && o.ty === ty && (o.kind === "forage" || o.kind === "chest")) found = true;
+      });
+      if (found) return true;
+      const crop = this.crops.get(tileKey(tx, ty));
+      if (crop && crop.stage >= 3) return true;
+      return false;
+    };
+
+    if (hasInteractiveAt(facing.tx, facing.ty)) return facing;
+    if (hasInteractiveAt(ptx, pty)) return { tx: ptx, ty: pty };
+
+    // Check nearby animals first so pressing F next to a chicken/cow always pets & collects!
+    let bestAnimal: { tx: number; ty: number; d: number } | null = null;
+    this.animals.forEach((a) => {
+      const d = Math.hypot(a.sprite.x - this.localX, a.sprite.y - this.localY);
+      if (d <= 34 && (!bestAnimal || d < bestAnimal.d)) {
+        bestAnimal = { tx: Math.floor(a.sprite.x / TILE_SIZE), ty: Math.floor(a.sprite.y / TILE_SIZE), d };
+      }
+    });
+    if (bestAnimal) return { tx: (bestAnimal as { tx: number; ty: number }).tx, ty: (bestAnimal as { tx: number; ty: number }).ty };
+
+    // Check nearest forageable / chest / ripe crop within 1.5 tiles
+    let bestTile: { tx: number; ty: number; d: number } | null = null;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const tx = ptx + dx;
+        const ty = pty + dy;
+        if (hasInteractiveAt(tx, ty)) {
+          const d = Math.hypot(dx, dy);
+          if (!bestTile || d < bestTile.d) bestTile = { tx, ty, d };
+        }
+      }
+    }
+    if (bestTile) return { tx: bestTile.tx, ty: bestTile.ty };
+
+    // Check nearby map interact spots & readable wooden signs
+    const map = MAPS[this.currentZone];
+    for (const spot of map.interactSpots) {
+      if (Math.hypot(ptx - spot.tx, pty - spot.ty) <= spot.radiusTiles) {
+        return { tx: spot.tx, ty: spot.ty };
+      }
+    }
+    for (const p of map.props) {
+      if (p.kind === "sign" && p.label && Math.hypot(ptx - p.tx, pty - p.ty) <= 2.2) {
+        return { tx: p.tx, ty: p.ty };
+      }
+    }
+
+    return facing;
+  }
+
   private triggerPrimaryUse(tx: number, ty: number): void {
     const now = performance.now();
     if (now - this.lastActionTime < 220) return;
@@ -286,7 +350,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
 
-    // Immediate snappy local swing animation for responsive feel
+    // Immediate snappy local swing animation for responsive feel (only play swing swoosh on axe/pickaxe, never heavy club on hoe!)
     if (def?.toolKind) {
       const animMap: Record<string, PlayerAnim> = {
         hoe: "hoe",
@@ -297,7 +361,9 @@ export class WorldScene extends Phaser.Scene {
       const anim = animMap[def.toolKind];
       if (anim) {
         this.players.get(this.net.sessionId)?.triggerAction(anim, this.localFacing, lp.toolTier || 0);
-        audioManager.playSfx("swing", 0.4);
+        if (def.toolKind === "axe" || def.toolKind === "pickaxe") {
+          audioManager.playSfx("swing", 0.28, 0.08, 1.05);
+        }
       }
     }
 
@@ -396,6 +462,7 @@ export class WorldScene extends Phaser.Scene {
       const existing = this.worldObjs.get(id);
       const wasFenceOrLight = existing && (existing.kind === "wood_fence" || existing.kind === "campfire" || existing.kind === "lantern_post");
       existing?.sprite.destroy();
+      existing?.shadow?.destroy();
       this.worldObjs.delete(id);
       if (wasFenceOrLight) {
         this.refreshFenceMasks();
@@ -411,6 +478,7 @@ export class WorldScene extends Phaser.Scene {
       const v = this.animals.get(id);
       if (v) {
         v.sprite.destroy();
+        v.shadow.destroy();
         v.produceBadge.destroy();
         this.animals.delete(id);
       }
@@ -503,11 +571,15 @@ export class WorldScene extends Phaser.Scene {
     });
     this.crops.clear();
 
-    this.worldObjs.forEach((o) => o.sprite.destroy());
+    this.worldObjs.forEach((o) => {
+      o.sprite.destroy();
+      o.shadow?.destroy();
+    });
     this.worldObjs.clear();
 
     this.animals.forEach((a) => {
       a.sprite.destroy();
+      a.shadow.destroy();
       a.produceBadge.destroy();
     });
     this.animals.clear();
@@ -672,6 +744,7 @@ export class WorldScene extends Phaser.Scene {
       const old = this.worldObjs.get(id);
       if (old) {
         old.sprite.destroy();
+        old.shadow?.destroy();
         this.worldObjs.delete(id);
       }
       return;
@@ -696,6 +769,7 @@ export class WorldScene extends Phaser.Scene {
         return;
       }
       existing.sprite.destroy();
+      existing.shadow?.destroy();
       this.worldObjs.delete(id);
     }
 
@@ -713,7 +787,7 @@ export class WorldScene extends Phaser.Scene {
       const col = obj.kind === "rock" ? 2 : 1;
       sp = this.add.sprite(px, py - 2, "ores_sheet", row * 8 + col).setOrigin(0.5, 0.75).setDepth(depth);
     } else if (obj.kind === "forage") {
-      // Grounded, natural world forage sprites resting firmly on the ground (no floaty bobbing!)
+      // Grounded, natural world forage sprites resting firmly on the ground with soft contact shadow!
       if (obj.itemId === "forage_mushroom") {
         sp = this.add.sprite(px, py - 3, "outdoor_decor", 27).setOrigin(0.5, 0.8).setDepth(depth);
       } else if (obj.itemId === "forage_flower") {
@@ -724,6 +798,9 @@ export class WorldScene extends Phaser.Scene {
         // Beach sea crystal resting on the sand
         sp = this.add.sprite(px, py - 4, "icon_resources", 4).setOrigin(0.5, 0.8).setScale(0.75).setDepth(depth);
       }
+      const shadow = this.add.ellipse(px, py - 2, 10, 4, 0x162010, 0.28).setDepth(depth - 1);
+      this.worldObjs.set(id, { sprite: sp, shadow, kind: obj.kind, tx: obj.tx, ty: obj.ty });
+      return;
     } else if (obj.kind === "wood_fence") {
       sp = this.add.sprite(px, py - 6, "fences_sheet", 12).setDepth(depth);
     } else if (obj.kind === "stone_path") {
@@ -772,6 +849,9 @@ export class WorldScene extends Phaser.Scene {
       const kind = ani.kind as "chicken" | "cow" | "sheep";
       const vIdx = ((ani.variant || 1) % (kind === "chicken" ? 3 : 2)) + 1;
       const texKey = `ani_${kind}_${vIdx}`;
+      const shadow = this.add
+        .ellipse(ani.x, ani.y + 3, kind === "chicken" ? 10 : 16, kind === "chicken" ? 4 : 6, 0x162410, 0.28)
+        .setDepth(ani.y - 1);
       const sp = this.add.sprite(ani.x, ani.y, texKey, 0).setOrigin(0.5, 0.72).setDepth(ani.y);
       // Crisp grounded pixel-art produce badge (real Cute Fantasy egg/milk/wool icon, no floaty emoji!)
       const iconFrame = kind === "chicken" ? 14 : kind === "cow" ? 7 : 6;
@@ -783,6 +863,7 @@ export class WorldScene extends Phaser.Scene {
         .setVisible(!!ani.hasProduce);
       v = {
         sprite: sp,
+        shadow,
         produceBadge: badge,
         targetX: ani.x,
         targetY: ani.y,
@@ -864,6 +945,7 @@ export class WorldScene extends Phaser.Scene {
       a.sprite.y += (a.targetY - a.sprite.y) * alpha;
       a.sprite.setDepth(a.sprite.y);
       a.sprite.setFlipX(a.facing === "right");
+      a.shadow.setPosition(a.sprite.x, a.sprite.y + 3).setDepth(a.sprite.y - 1);
       a.produceBadge.setPosition(a.sprite.x + 9, a.sprite.y - 11);
       a.produceBadge.setDepth(a.sprite.y + 5);
 
@@ -1043,27 +1125,68 @@ export class WorldScene extends Phaser.Scene {
       const lp = this.net.localPlayer;
       const slot = lp?.inventory?.[lp.selectedSlot];
       const def = slot?.itemId ? getItemDef(slot.itemId) : undefined;
-      const isAreaTool = def?.toolKind === "hoe" || def?.toolKind === "watering_can";
-      const tier = isAreaTool ? lp?.toolTier || 0 : 0;
+      const showBox =
+        !!def &&
+        (def.category === "tool" || def.category === "seed" || def.category === "placeable");
 
-      const tiles: Array<[number, number]> = [[tx, ty]];
-      if (tier === 1 || tier === 2) {
-        const dx = this.localFacing === "right" ? 1 : this.localFacing === "left" ? -1 : 0;
-        const dy = this.localFacing === "down" ? 1 : this.localFacing === "up" ? -1 : 0;
-        tiles.push([tx + dx, ty + dy]);
-        if (tier === 2) tiles.push([tx + dx * 2, ty + dy * 2]);
-      } else if (tier >= 3) {
-        tiles.length = 0;
-        for (let oy = -1; oy <= 1; oy++) {
-          for (let ox = -1; ox <= 1; ox++) tiles.push([tx + ox, ty + oy]);
+      if (showBox && def) {
+        const isAreaTool = def.toolKind === "hoe" || def.toolKind === "watering_can";
+        const tier = isAreaTool ? lp?.toolTier || 0 : 0;
+
+        const tiles: Array<[number, number]> = [[tx, ty]];
+        if (tier === 1 || tier === 2) {
+          const dx = this.localFacing === "right" ? 1 : this.localFacing === "left" ? -1 : 0;
+          const dy = this.localFacing === "down" ? 1 : this.localFacing === "up" ? -1 : 0;
+          tiles.push([tx + dx, ty + dy]);
+          if (tier === 2) tiles.push([tx + dx * 2, ty + dy * 2]);
+        } else if (tier >= 3) {
+          tiles.length = 0;
+          for (let oy = -1; oy <= 1; oy++) {
+            for (let ox = -1; ox <= 1; ox++) tiles.push([tx + ox, ty + oy]);
+          }
         }
-      }
 
-      this.cursorGraphics.lineStyle(1, 0xfff3a8, 0.85);
-      this.cursorGraphics.fillStyle(0xfff3a8, 0.14);
-      for (const [hx, hy] of tiles) {
-        this.cursorGraphics.fillRect(hx * TILE_SIZE, hy * TILE_SIZE, TILE_SIZE, TILE_SIZE);
-        this.cursorGraphics.strokeRect(hx * TILE_SIZE + 0.5, hy * TILE_SIZE + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
+        // Smart Stardew-style cursor color feedback (emerald = valid, warm gold = target object, soft red = invalid)
+        const tilled = this.net.state?.tilledTiles?.get(tileKey(tx, ty));
+        let objAt: WorldObjVisual | undefined;
+        this.worldObjs.forEach((o) => {
+          if (o.tx === tx && o.ty === ty) objAt = o;
+        });
+
+        let strokeCol = 0xfff3a8;
+        let fillCol = 0xfff3a8;
+        if (def.toolKind === "hoe") {
+          const ok = isFarmableTile(this.currentZone, tx, ty) && !tilled && !objAt;
+          strokeCol = ok ? 0x82f07a : 0xff9285;
+          fillCol = strokeCol;
+        } else if (def.toolKind === "watering_can") {
+          const ok = (!!tilled && !tilled.watered) || isWaterTile(this.currentZone, tx, ty);
+          strokeCol = ok ? 0x73d2ff : 0xfff3a8;
+          fillCol = strokeCol;
+        } else if (def.category === "seed") {
+          const ok = this.currentZone === "farm" && !!tilled && !tilled.cropId;
+          strokeCol = ok ? 0x82f07a : 0xff9285;
+          fillCol = strokeCol;
+        } else if (def.category === "placeable") {
+          const ok = !isStaticSolidTile(this.currentZone, tx, ty) && !objAt;
+          strokeCol = ok ? 0x82f07a : 0xff9285;
+          fillCol = strokeCol;
+        } else if (def.toolKind === "fishing_rod") {
+          const ok = isWaterTile(this.currentZone, tx, ty);
+          strokeCol = ok ? 0x73d2ff : 0xff9285;
+          fillCol = strokeCol;
+        } else if (def.toolKind === "axe" || def.toolKind === "pickaxe") {
+          const hasTarget = !!objAt && objAt.kind !== "forage";
+          strokeCol = hasTarget ? 0xffe478 : 0xfff3a8;
+          fillCol = strokeCol;
+        }
+
+        this.cursorGraphics.lineStyle(1, strokeCol, 0.85);
+        this.cursorGraphics.fillStyle(fillCol, 0.14);
+        for (const [hx, hy] of tiles) {
+          this.cursorGraphics.fillRect(hx * TILE_SIZE, hy * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+          this.cursorGraphics.strokeRect(hx * TILE_SIZE + 0.5, hy * TILE_SIZE + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
+        }
       }
     }
 
@@ -1081,6 +1204,19 @@ export class WorldScene extends Phaser.Scene {
         nearestLabel = `[F] ${spot.label}`;
         nearestX = spot.tx * TILE_SIZE + 8;
         nearestY = spot.ty * TILE_SIZE - 8;
+      }
+    }
+
+    // Readable wooden direction signs!
+    for (const p of map.props) {
+      if (p.kind === "sign" && p.label) {
+        const d = Math.hypot(ptx - p.tx, pty - p.ty);
+        if (d <= 2.1 && d < bestD) {
+          bestD = d;
+          nearestLabel = `[F] Sign: ${p.label}`;
+          nearestX = p.tx * TILE_SIZE + 8;
+          nearestY = p.ty * TILE_SIZE - 10;
+        }
       }
     }
 

@@ -4,6 +4,7 @@ export type BaseTile =
   | "grass"
   | "dirt"
   | "cobble"
+  | "cobble_warm"
   | "pavement"
   | "sand"
   | "water"
@@ -12,7 +13,11 @@ export type BaseTile =
   | "deck"
   | "wood_floor"
   | "wall"
-  | "cliff";
+  | "cliff"
+  | "hill_wall"
+  | "hill_stairs"
+  | "plaza_wall"
+  | "plaza_stairs";
 
 export type FootstepSurface = "grass" | "stone" | "wood" | "water";
 
@@ -91,6 +96,12 @@ export interface StaticPropPlacement {
     | "waterfall"
     | "fence_h"
     | "fence_v"
+    | "stone_fence"
+    | "bush"
+    | "boulder"
+    | "fallen_log"
+    | "stump_decor"
+    | "step_stone"
     | "shipping_bin"
     | "bunting"
     | "fruit_tree"

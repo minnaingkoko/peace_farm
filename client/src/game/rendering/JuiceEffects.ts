@@ -108,7 +108,7 @@ export class JuiceEffects {
 
   public spawnFloatText(x: number, y: number, text: string, color = "#fff6d6"): void {
     const txt = this.scene.add
-      .text(x, y - 6, text, {
+      .text(x, y - 6, text.replace(/ /g, "  "), {
         fontFamily: "PixelFont, monospace",
         fontSize: "9px",
         color,
@@ -127,6 +127,31 @@ export class JuiceEffects {
       ease: "Cubic.easeOut",
       onComplete: () => txt.destroy(),
     });
+  }
+
+  public spawnLeafFlutter(x: number, y: number, species = "oak", count = 4): void {
+    const tex = species.includes("birch") ? "leaf_birch" : "leaf_oak";
+    if (!this.scene.textures.exists(tex)) return;
+    for (let i = 0; i < count; i++) {
+      const startX = x + (Math.random() - 0.5) * 18;
+      const startY = y - 16 - Math.random() * 14;
+      const leaf = this.scene.add
+        .image(startX, startY, tex)
+        .setScale(0.7 + Math.random() * 0.25)
+        .setDepth(16100);
+      const driftX = (Math.random() - 0.5) * 26;
+      const dropY = 18 + Math.random() * 16;
+      this.scene.tweens.add({
+        targets: leaf,
+        x: startX + driftX,
+        y: startY + dropY,
+        angle: (Math.random() - 0.5) * 140,
+        alpha: 0,
+        duration: 620 + Math.random() * 280,
+        ease: "Sine.easeInOut",
+        onComplete: () => leaf.destroy(),
+      });
+    }
   }
 
   public playFallingTree(tx: number, ty: number, species: string): void {
@@ -164,35 +189,37 @@ export class JuiceEffects {
 
     switch (fx.kind) {
       case "till":
-        this.spawnBurst(x, y, 0x9c6943, 8, 26);
-        audioManager.playSfx("dig_earth", 0.55);
+        this.spawnBurst(x, y + 2, 0x8f5d38, 6, 20);
+        this.spawnBurst(x, y + 1, 0x62a846, 3, 16);
+        audioManager.playTillSoil();
         break;
       case "water":
-        this.spawnBurst(x, y, 0x5bc2ff, 10, 28);
-        audioManager.playSfx("water_pour", 0.55);
+        this.spawnBurst(x, y, 0x64cbff, 9, 24);
+        audioManager.playSfx("water_pour", 0.45, 0.08, 1.18, 0.34);
         if (fx.text) this.spawnFloatText(x, y - 6, fx.text, "#8ce0ff");
         break;
       case "plant":
         this.spawnBurst(x, y, 0x96e060, 6, 20);
-        audioManager.playSfx("cozy_plant", 0.65);
+        audioManager.playSfx("cozy_plant", 0.55, 0.08, 1.08, 0.32);
         break;
       case "harvest": {
         this.spawnBurst(x, y, 0xffe478, 10, 32);
-        audioManager.playSfx("cozy_pop", 0.75);
+        audioManager.playSfx("cozy_pop", 0.68, 0.08, 1.06);
         const item = fx.itemId ? getItemDef(fx.itemId) : undefined;
         const label = fx.text || (item ? `+${fx.qty || 1} ${item.name}` : "+1");
         this.spawnFloatText(x, y - 8, label, "#fff099");
         break;
       }
       case "chop_hit":
-        this.spawnBurst(x, y - 6, 0xbd8451, 8, 30);
-        this.spawnBurst(x, y - 14, 0x6ec254, 5, 28);
-        if (isLocalPlayer) this.scene.cameras.main.shake(60, 0.0018);
-        audioManager.playSfx("hit", 0.65);
+        this.spawnBurst(x, y - 6, 0xbd8451, 6, 26);
+        this.spawnLeafFlutter(x, y - 8, fx.variant || "oak", 4);
+        if (isLocalPlayer) this.scene.cameras.main.shake(50, 0.0014);
+        audioManager.playSfx("hit", 0.52, 0.08, 0.96);
         break;
       case "tree_fall":
         this.playFallingTree(fx.tx, fx.ty, fx.variant || "oak");
-        audioManager.playSfx("slash", 0.65);
+        this.spawnLeafFlutter(x, y - 10, fx.variant || "oak", 10);
+        audioManager.playSfx("slash", 0.55);
         break;
       case "mine_hit":
         this.spawnBurst(x, y, 0xbec9d6, 8, 32);

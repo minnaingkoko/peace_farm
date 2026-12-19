@@ -22,6 +22,21 @@ interface DriftLeaf {
   spin: number;
 }
 
+interface BlossomPetal {
+  rect: Phaser.GameObjects.Rectangle;
+  vx: number;
+  vy: number;
+  phase: number;
+}
+
+interface Firefly {
+  dot: Phaser.GameObjects.Arc;
+  glow: Phaser.GameObjects.Image;
+  bx: number;
+  by: number;
+  phase: number;
+}
+
 /**
  * Manages smooth day/night atmospheric tinting, additive warm night glows
  * around lamps/windows/campfires, rain + splashes, winter snow, autumn leaves,
@@ -36,6 +51,8 @@ export class LightingWeather {
   private rainDrops: RainDrop[] = [];
   private snowFlakes: SnowFlake[] = [];
   private leaves: DriftLeaf[] = [];
+  private petals: BlossomPetal[] = [];
+  private fireflies: Firefly[] = [];
   private clouds: Array<{ sp: Phaser.GameObjects.Sprite; speed: number }> = [];
   private butterflies: Array<{ sp: Phaser.GameObjects.Sprite; bx: number; by: number; phase: number }> = [];
   private splashTimer = 0;
@@ -156,6 +173,44 @@ export class LightingWeather {
           this.butterflies.push({ sp, bx, by, phase: Math.random() * 6 });
         }
       }
+      // Iconic Stardew Spring cherry-blossom petals drifting softly on sunny Spring days!
+      if (season === "spring" && weather === "sunny") {
+        const petalColors = [0xffcfe0, 0xffb7d1, 0xffe3ee];
+        for (let i = 0; i < 14; i++) {
+          const r = this.scene.add
+            .rectangle(
+              Math.random() * worldW,
+              Math.random() * worldH,
+              2.5,
+              1.8,
+              petalColors[i % petalColors.length],
+              0.78
+            )
+            .setDepth(16400);
+          this.petals.push({
+            rect: r,
+            vx: 10 + Math.random() * 10,
+            vy: 8 + Math.random() * 7,
+            phase: Math.random() * Math.PI * 2,
+          });
+        }
+      }
+      // Warm evening fireflies (fade in gracefully after 6:30 PM on calm non-winter nights!)
+      if (season !== "winter") {
+        for (let i = 0; i < 12; i++) {
+          const bx = 48 + Math.random() * (worldW - 96);
+          const by = 64 + Math.random() * (worldH - 112);
+          const glow = this.scene.add
+            .image(bx, by, "warm_glow_disc")
+            .setDisplaySize(16, 16)
+            .setTint(0xd8ff78)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setAlpha(0)
+            .setDepth(18050);
+          const dot = this.scene.add.circle(bx, by, 1.1, 0xf2ffa8, 0).setDepth(18060);
+          this.fireflies.push({ dot, glow, bx, by, phase: Math.random() * Math.PI * 2 });
+        }
+      }
     }
   }
 
@@ -178,11 +233,18 @@ export class LightingWeather {
     this.rainDrops.forEach((r) => r.sprite.destroy());
     this.snowFlakes.forEach((s) => s.rect.destroy());
     this.leaves.forEach((l) => l.sprite.destroy());
+    this.petals.forEach((p) => p.rect.destroy());
+    this.fireflies.forEach((f) => {
+      f.dot.destroy();
+      f.glow.destroy();
+    });
     this.clouds.forEach((c) => c.sp.destroy());
     this.butterflies.forEach((b) => b.sp.destroy());
     this.rainDrops = [];
     this.snowFlakes = [];
     this.leaves = [];
+    this.petals = [];
+    this.fireflies = [];
     this.clouds = [];
     this.butterflies = [];
   }
@@ -295,6 +357,33 @@ export class LightingWeather {
       b.sp.x = b.bx + Math.sin(t) * 26;
       b.sp.y = b.by + Math.cos(t * 1.4) * 14;
       b.sp.setFlipX(Math.cos(t) < 0);
+      b.sp.setVisible(minutesOfDay < 19 * 60);
+    }
+
+    for (const p of this.petals) {
+      p.rect.x += (p.vx + Math.sin(time * 0.002 + p.phase) * 6) * dt;
+      p.rect.y += p.vy * dt;
+      p.rect.rotation = Math.sin(time * 0.003 + p.phase) * 0.8;
+      if (p.rect.x > this.worldW + 8 || p.rect.y > this.worldH + 8) {
+        p.rect.x = Math.random() * this.worldW;
+        p.rect.y = -6;
+      }
+    }
+
+    const fireflyVis =
+      minutesOfDay >= 18 * 60 + 30 ? Math.min(1, (minutesOfDay - (18 * 60 + 30)) / 60) : 0;
+    for (const f of this.fireflies) {
+      if (fireflyVis <= 0.01) {
+        f.dot.setAlpha(0);
+        f.glow.setAlpha(0);
+        continue;
+      }
+      const t = time * 0.0012 + f.phase;
+      const fx = f.bx + Math.sin(t) * 18;
+      const fy = f.by + Math.cos(t * 1.3) * 10;
+      const pulse = 0.35 + 0.65 * Math.max(0, Math.sin(time * 0.0032 + f.phase * 2));
+      f.dot.setPosition(fx, fy).setAlpha(fireflyVis * pulse * 0.95);
+      f.glow.setPosition(fx, fy).setAlpha(fireflyVis * pulse * 0.5);
     }
   }
 

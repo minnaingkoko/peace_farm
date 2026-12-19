@@ -197,32 +197,45 @@ export class MapRenderer {
             const dec = this.scene.add.image(px, py, "beach_decor", hash % 4).setDepth(0.5).setAlpha(0.8);
             this.staticGroup.push(dec);
           }
-          // Grass-to-sand grassy rim + inner corners where northern bluff meets sand!
+          // Full curved grass-over-sand rim & inner corners where coastal bluff curves into sand!
           const sgN = tileAt(x, y - 1) === "grass";
-          if (sgN) {
-            const rim = this.scene.add.image(px, py, `grass_tiles_${sIdx}`, 1).setDepth(1);
-            this.staticGroup.push(rim);
-          } else {
-            if (tileAt(x - 1, y - 1) === "grass") {
-              this.staticGroup.push(this.scene.add.image(px, py, `grass_tiles_${sIdx}`, 65).setDepth(1));
-            }
-            if (tileAt(x + 1, y - 1) === "grass") {
-              this.staticGroup.push(this.scene.add.image(px, py, `grass_tiles_${sIdx}`, 64).setDepth(1));
-            }
+          const sgS = tileAt(x, y + 1) === "grass";
+          const sgW = tileAt(x - 1, y) === "grass";
+          const sgE = tileAt(x + 1, y) === "grass";
+          const addSandGrass = (frame: number) => {
+            const e = this.scene.add.image(px, py, `grass_tiles_${sIdx}`, frame).setDepth(1);
+            if (isWinter) e.setTint(winterTint);
+            this.staticGroup.push(e);
+          };
+          if (sgN && sgW) addSandGrass(0);
+          else if (sgN && sgE) addSandGrass(2);
+          else if (sgS && sgW) addSandGrass(32);
+          else if (sgS && sgE) addSandGrass(34);
+          else {
+            if (sgN) addSandGrass(1);
+            if (sgS) addSandGrass(33);
+            if (sgW) addSandGrass(16);
+            if (sgE) addSandGrass(18);
           }
-        } else if (tile === "cobble") {
-          // Full 3x3 curved Cobble_Road_1 autotiling (designed over dirt, with curved grass edges where bordering grass!)
-          const cN = tileAt(x, y - 1) === "cobble";
-          const cS = tileAt(x, y + 1) === "cobble";
-          const cW = tileAt(x - 1, y) === "cobble";
-          const cE = tileAt(x + 1, y) === "cobble";
+          if (!sgS && !sgE && tileAt(x + 1, y + 1) === "grass") addSandGrass(48);
+          if (!sgS && !sgW && tileAt(x - 1, y + 1) === "grass") addSandGrass(49);
+          if (!sgN && !sgE && tileAt(x + 1, y - 1) === "grass") addSandGrass(64);
+          if (!sgN && !sgW && tileAt(x - 1, y - 1) === "grass") addSandGrass(65);
+        } else if (tile === "cobble" || tile === "cobble_warm") {
+          // Full 3x3 curved Cobble autotiling (stone or warm sandstone, blending cleanly with grass & dirt!)
+          const sameCob = (t: BaseTile | undefined) => t === "cobble" || t === "cobble_warm";
+          const cN = sameCob(tileAt(x, y - 1));
+          const cS = sameCob(tileAt(x, y + 1));
+          const cW = sameCob(tileAt(x - 1, y));
+          const cE = sameCob(tileAt(x + 1, y));
           const col = !cW ? 0 : !cE ? 2 : 1;
           const row = !cN ? 0 : !cS ? 2 : 1;
           const under = this.scene.add.image(px, py, "path_mid").setDepth(0);
-          const cob = this.scene.add.image(px, py, "cobble_road", row * 3 + col).setDepth(0.6);
+          const cobTex = tile === "cobble_warm" ? "cobble_warm" : "cobble_road";
+          const cob = this.scene.add.image(px, py, cobTex, row * 3 + col).setDepth(0.6);
           this.staticGroup.push(under, cob);
 
-          // Blend seamlessly into adjacent grass so cobble never shows sharp tan corners!
+          // Blend seamlessly into adjacent grass (outer edges + inner corners!)
           const gN = tileAt(x, y - 1) === "grass";
           const gS = tileAt(x, y + 1) === "grass";
           const gW = tileAt(x - 1, y) === "grass";
@@ -242,14 +255,81 @@ export class MapRenderer {
             if (gW) addG(16);
             if (gE) addG(18);
           }
+          if (!gS && !gE && tileAt(x + 1, y + 1) === "grass") addG(48);
+          if (!gS && !gW && tileAt(x - 1, y + 1) === "grass") addG(49);
+          if (!gN && !gE && tileAt(x + 1, y - 1) === "grass") addG(64);
+          if (!gN && !gW && tileAt(x - 1, y - 1) === "grass") addG(65);
         } else if (tile === "pavement") {
           const frame = (x % 2) + (y % 2) * 9;
           const img = this.scene.add.image(px, py, "pavement_tiles", frame).setDepth(0);
           this.staticGroup.push(img);
-          // Subtle stone curb edge against grass
-          if (tileAt(x, y + 1) === "grass") {
-            this.staticGroup.push(this.scene.add.rectangle(px, py + 7.5, 16, 2, 0x735941, 0.7).setDepth(0.8));
+
+          // Warm sandstone terrace parapet lip right above a plaza retaining wall!
+          if (tileAt(x, y + 1) === "plaza_wall") {
+            const leftIsWall = tileAt(x - 1, y + 1) === "plaza_wall";
+            const rightIsWall = tileAt(x + 1, y + 1) === "plaza_wall";
+            const lipFrame = !leftIsWall ? 27 : !rightIsWall ? 29 : 28;
+            this.staticGroup.push(this.scene.add.image(px, py, "pavement_tiles", lipFrame).setDepth(1.4));
           }
+
+          // Crisp stone plaza curbs & soft grass overhang where pavement borders grass!
+          if (tileAt(x, y + 1) === "grass") {
+            this.staticGroup.push(this.scene.add.rectangle(px, py + 7.2, 16, 2, 0x7a5e44, 0.78).setDepth(0.8));
+          }
+          if (tileAt(x, y - 1) === "grass") {
+            this.staticGroup.push(this.scene.add.rectangle(px, py - 7.2, 16, 1.5, 0x9c7f62, 0.55).setDepth(0.8));
+          }
+          if (tileAt(x - 1, y) === "grass") {
+            this.staticGroup.push(this.scene.add.rectangle(px - 7.2, py, 1.5, 16, 0x876a4f, 0.6).setDepth(0.8));
+          }
+          if (tileAt(x + 1, y) === "grass") {
+            this.staticGroup.push(this.scene.add.rectangle(px + 7.2, py, 1.5, 16, 0x876a4f, 0.6).setDepth(0.8));
+          }
+        } else if (tile === "plaza_wall") {
+          // Real 2-row Pelican-Town Sandstone Retaining Wall (Pavement_Tiles rows 4 & 6)!
+          const gBg = this.scene.add.image(px, py, "pavement_tiles", (x % 2) + (y % 2) * 9).setDepth(0);
+          const isTop = tileAt(x, y - 1) !== "plaza_wall" && tileAt(x, y - 1) !== "plaza_stairs";
+          const leftSame = tileAt(x - 1, y) === "plaza_wall" || tileAt(x - 1, y) === "plaza_stairs";
+          const rightSame = tileAt(x + 1, y) === "plaza_wall" || tileAt(x + 1, y) === "plaza_stairs";
+          const col = !leftSame ? 0 : !rightSame ? 2 : 1;
+          const row = isTop ? 4 : 6;
+          const wallImg = this.scene.add.image(px, py, "pavement_tiles", row * 9 + col).setDepth(1.5);
+          this.staticGroup.push(gBg, wallImg);
+        } else if (tile === "plaza_stairs") {
+          // Real Wide Stone Staircase descending cleanly through a sandstone retaining wall!
+          const gBg = this.scene.add.image(px, py, "pavement_tiles", (x % 2) + (y % 2) * 9).setDepth(0);
+          const isTop = tileAt(x, y - 1) !== "plaza_wall" && tileAt(x, y - 1) !== "plaza_stairs";
+          const leftWall = tileAt(x - 1, y) === "plaza_wall";
+          const rightWall = tileAt(x + 1, y) === "plaza_wall";
+          const col = leftWall ? 3 : rightWall ? 5 : 4;
+          const row = isTop ? 4 : 6;
+          const stairImg = this.scene.add.image(px, py, "pavement_tiles", row * 9 + col).setDepth(1.5);
+          this.staticGroup.push(gBg, stairImg);
+        } else if (tile === "hill_wall") {
+          // Multi-level natural grassy earthen hillside terrace (Grass_Tiles cols 8..10, rows 2 & 4)!
+          const gBg = this.scene.add.image(px, py, zone === "beach" ? "beach_tiles" : `grass_mid_${sIdx}`, zone === "beach" ? 31 : undefined).setDepth(0);
+          const isTop = tileAt(x, y - 1) !== "hill_wall" && tileAt(x, y - 1) !== "hill_stairs";
+          const leftSame = tileAt(x - 1, y) === "hill_wall" || tileAt(x - 1, y) === "hill_stairs" || x === 0;
+          const rightSame = tileAt(x + 1, y) === "hill_wall" || tileAt(x + 1, y) === "hill_stairs" || x === map.width - 1;
+          const col = !leftSame ? 8 : !rightSame ? 10 : 9;
+          const row = isTop ? 2 : 4;
+          const cf = this.scene.add.image(px, py, `grass_tiles_${sIdx}`, row * 16 + col).setDepth(1.5);
+          if (isWinter) {
+            if (zone !== "beach") gBg.setTint(winterTint);
+            cf.setTint(winterTint);
+          }
+          this.staticGroup.push(gBg, cf);
+        } else if (tile === "hill_stairs") {
+          // Walkable stone hillside steps nestled into an earthen grass slope (Grass_Tiles frames 6 & 7)!
+          const gBg = this.scene.add.image(px, py, `grass_mid_${sIdx}`).setDepth(0);
+          const leftWall = tileAt(x - 1, y) === "hill_wall";
+          const frame = leftWall ? 6 : 7;
+          const st = this.scene.add.image(px, py, `grass_tiles_${sIdx}`, frame).setDepth(1.5);
+          if (isWinter) {
+            gBg.setTint(winterTint);
+            st.setTint(winterTint);
+          }
+          this.staticGroup.push(gBg, st);
         } else if (tile === "deck") {
           // Solid vertical wooden dock/pier planks (Wooden_Deck_Tiles frames 3 & 8 = 100% opaque!)
           const wBg = this.scene.add.sprite(px, py, "water_mid_anim").play("water_shimmer").setDepth(0);
@@ -289,9 +369,35 @@ export class MapRenderer {
           const landE = !isWaterLike(tileAt(x + 1, y)) && tileAt(x + 1, y) !== undefined;
 
           if (zone === "beach") {
-            // Animated foamy beach surf washing gently along the sandy north shore!
-            if (landN) {
-              const beachShore = this.scene.add.sprite(px, py, "beach_tiles", 61).play("beach_wave_n").setDepth(1);
+            // Animated foamy beach surf washing along straight & curved sandy cove headlands!
+            const landNW = !isWaterLike(tileAt(x - 1, y - 1)) && tileAt(x - 1, y - 1) !== undefined;
+            const landNE = !isWaterLike(tileAt(x + 1, y - 1)) && tileAt(x + 1, y - 1) !== undefined;
+            let waveAnim: string | null = null;
+            let baseFrame = 61;
+            if (landN && landW) {
+              waveAnim = "beach_cove_nw";
+              baseFrame = 3;
+            } else if (landN && landE) {
+              waveAnim = "beach_cove_ne";
+              baseFrame = 4;
+            } else if (landN) {
+              waveAnim = "beach_wave_n";
+              baseFrame = 61;
+            } else if (landE) {
+              waveAnim = "beach_edge_e";
+              baseFrame = 30;
+            } else if (landW) {
+              waveAnim = "beach_edge_w";
+              baseFrame = 32;
+            } else if (landNE) {
+              waveAnim = "beach_tip_ne";
+              baseFrame = 60;
+            } else if (landNW) {
+              waveAnim = "beach_tip_nw";
+              baseFrame = 62;
+            }
+            if (waveAnim) {
+              const beachShore = this.scene.add.sprite(px, py, "beach_tiles", baseFrame).play(waveAnim).setDepth(1);
               this.staticGroup.push(beachShore);
             }
           } else {
@@ -449,12 +555,17 @@ export class MapRenderer {
       }
     }
 
-    // Build lookup sets for autotiling static white fences & hedges cleanly
+    // Build lookup sets for FULL 4-bit autotiling on wooden fences, stone fences, white fences & hedges!
     const hedgeCoords = new Set<string>();
     const wfCoords = new Set<string>();
+    const woodFenceCoords = new Set<string>();
+    const stoneFenceCoords = new Set<string>();
     for (const p of map.props) {
-      if (p.kind === "hedge") hedgeCoords.add(`${p.tx},${p.ty}`);
-      if (p.kind === "white_fence") wfCoords.add(`${p.tx},${p.ty}`);
+      const k = `${p.tx},${p.ty}`;
+      if (p.kind === "hedge") hedgeCoords.add(k);
+      if (p.kind === "white_fence") wfCoords.add(k);
+      if (p.kind === "fence_h" || p.kind === "fence_v") woodFenceCoords.add(k);
+      if (p.kind === "stone_fence") stoneFenceCoords.add(k);
     }
 
     // 4. Scenic Props & Wildlife
@@ -699,13 +810,73 @@ export class MapRenderer {
           this.staticGroup.push(sp);
           break;
         }
-        case "fence_h": {
-          const sp = this.scene.add.sprite(px, py - 6, "fences_sheet", 2).setDepth(depth);
+        case "fence_h":
+        case "fence_v": {
+          // FULL 4-bit autotiled wooden pasture fences (clean L-corners & capped gateposts!)
+          let mask = 0;
+          if (woodFenceCoords.has(`${p.tx},${p.ty - 1}`)) mask |= 1;
+          if (woodFenceCoords.has(`${p.tx + 1},${p.ty}`)) mask |= 2;
+          if (woodFenceCoords.has(`${p.tx},${p.ty + 1}`)) mask |= 4;
+          if (woodFenceCoords.has(`${p.tx - 1},${p.ty}`)) mask |= 8;
+          const sp = this.scene.add.sprite(px, py - 6, "fences_sheet", FENCE_4BIT_FRAME[mask] ?? 12).setDepth(depth);
           this.staticGroup.push(sp);
           break;
         }
-        case "fence_v": {
-          const sp = this.scene.add.sprite(px, py - 6, "fences_sheet", 4).setDepth(depth);
+        case "stone_fence": {
+          // FULL 4-bit autotiled low town stone balcony / garden wall!
+          let mask = 0;
+          if (stoneFenceCoords.has(`${p.tx},${p.ty - 1}`)) mask |= 1;
+          if (stoneFenceCoords.has(`${p.tx + 1},${p.ty}`)) mask |= 2;
+          if (stoneFenceCoords.has(`${p.tx},${p.ty + 1}`)) mask |= 4;
+          if (stoneFenceCoords.has(`${p.tx - 1},${p.ty}`)) mask |= 8;
+          const sp = this.scene.add.sprite(px, py - 6, "stone_fence_sheet", FENCE_4BIT_FRAME[mask] ?? 12).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "bush": {
+          const frames = [84, 86, 87, 88];
+          const sp = this.scene.add
+            .sprite(px, py - 2, "outdoor_decor", frames[(p.variant ?? 0) % frames.length])
+            .setOrigin(0.5, 0.82)
+            .setDepth(depth);
+          if (isWinter) sp.setTint(winterTint);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "boulder": {
+          const frames = [45, 57, 85, 46];
+          const sp = this.scene.add
+            .sprite(px, py - 2, "outdoor_decor", frames[(p.variant ?? 0) % frames.length])
+            .setOrigin(0.5, 0.8)
+            .setDepth(depth);
+          if (isWinter) sp.setTint(winterTint);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "fallen_log": {
+          // 2-tile mossy fallen log / coastal driftwood!
+          const frameName = (p.variant ?? 0) % 2 === 0 ? "log_sprout" : "log_plain";
+          const sp = this.scene.add.image(px + 8, py - 2, "outdoor_decor", frameName).setOrigin(0.5, 0.78).setDepth(depth);
+          if (isWinter) sp.setTint(winterTint);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "stump_decor": {
+          const frames = [55, 81];
+          const sp = this.scene.add
+            .sprite(px, py - 2, "outdoor_decor", frames[(p.variant ?? 0) % frames.length])
+            .setOrigin(0.5, 0.8)
+            .setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "step_stone": {
+          // Real grass-rimmed garden stepping stones (Outdoor_Decor rows 6..7 cols 6..7 — zero blue water outline!)
+          const frames = [60, 61, 69, 70];
+          const sp = this.scene.add
+            .sprite(px, py - 6, "outdoor_decor", frames[(p.variant ?? 0) % frames.length])
+            .setDepth(1.2)
+            .setAlpha(0.92);
           this.staticGroup.push(sp);
           break;
         }

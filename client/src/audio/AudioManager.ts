@@ -65,8 +65,8 @@ const SFX_FILES: Record<SfxName, string[]> = {
   swing: ["swing.mp3"],
   hit: ["hit.mp3"],
   rock_hit: ["rock_hit.mp3"],
-  dig_earth: ["dig_earth.mp3"],
-  water_pour: ["water_pour.mp3"],
+  dig_earth: ["step_grass.mp3"],
+  water_pour: ["step_water.mp3"],
   splash_big: ["splash_big.mp3"],
   hop: ["hop.mp3"],
   eat_heal: ["eat_heal.mp3"],
@@ -311,7 +311,13 @@ export class AudioManager {
     return promise;
   }
 
-  public playSfx(name: SfxName, volumeScale = 1, jitter = 0.06): void {
+  public playSfx(
+    name: SfxName,
+    volumeScale = 1,
+    jitter = 0.06,
+    basePitch = 1,
+    maxDuration?: number
+  ): void {
     if (this.settings.muted || !this.unlocked || !this.ctx) return;
     const files = SFX_FILES[name];
     if (!files || files.length === 0) return;
@@ -319,16 +325,23 @@ export class AudioManager {
 
     const playBuf = (buf: AudioBuffer | null) => {
       if (!buf || !this.ctx) return;
+      const now = this.ctx.currentTime;
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
-      if (jitter > 0) {
-        src.playbackRate.value = 1 + (Math.random() * 2 - 1) * jitter;
-      }
+      const rate = basePitch * (jitter > 0 ? 1 + (Math.random() * 2 - 1) * jitter : 1);
+      src.playbackRate.value = Math.max(0.4, Math.min(2.2, rate));
       const gain = this.ctx.createGain();
-      gain.gain.value = Math.max(0, Math.min(1, this.settings.master * this.settings.sfx * volumeScale));
+      const targetVol = Math.max(0.0001, Math.min(1, this.settings.master * this.settings.sfx * volumeScale));
+      gain.gain.setValueAtTime(targetVol, now);
       src.connect(gain);
       gain.connect(this.ctx.destination);
-      src.start(0);
+      src.start(now);
+      if (maxDuration && maxDuration > 0.04) {
+        const fadeStart = now + Math.max(0.02, maxDuration * 0.55);
+        gain.gain.setValueAtTime(targetVol, fadeStart);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + maxDuration);
+        src.stop(now + maxDuration + 0.02);
+      }
     };
 
     const cached = this.bufferCache.get(file);
@@ -337,6 +350,14 @@ export class AudioManager {
     } else {
       this.loadBuffer(file).then(playBuf);
     }
+  }
+
+  /** Soft, tactile earthy turf-turn sound for hoeing soil (replaces heavy RPG thud!) */
+  public playTillSoil(): void {
+    this.playSfx("dig_earth", 0.52, 0.08, 0.9, 0.24);
+    window.setTimeout(() => {
+      this.playSfx("cozy_plant", 0.22, 0.1, 1.18, 0.18);
+    }, 28);
   }
 }
 

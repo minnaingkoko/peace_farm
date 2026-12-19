@@ -1213,6 +1213,15 @@ export class FarmRoom extends Room {
     const npc = map.npcs.find((n) => Math.hypot(n.tx - ptx, n.ty - pty) <= 2.8);
     if (npc) {
       client.send("open_shop", { npcId: npc.id, role: npc.role, name: npc.name, greeting: npc.greeting });
+      return;
+    }
+
+    // 9. Check Readable Wooden Direction Signs
+    const sign = map.props.find(
+      (pr) => pr.kind === "sign" && pr.label && Math.hypot(pr.tx - ptx, pr.ty - pty) <= 2.4 && Math.hypot(pr.tx - tx, pr.ty - ty) <= 2.0
+    );
+    if (sign?.label) {
+      this.sendToast(client, `🪧 ${sign.label}`, "info");
     }
   }
 

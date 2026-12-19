@@ -26,32 +26,66 @@ export function createTownMap(): MapDef {
   const height = 32;
   const tiles = createGrid(width, height, "grass");
 
-  // Northern stone cliff ridge (3 rows tall)
+  // 1. Northern stone cliff ridge (3 rows tall)
   fillRect(tiles, 0, 0, width, 3, "cliff");
 
-  // Town River running N-S on the eastern side (x=28..33), tapering into the 3-tile waterfall mouth at y=3
+  // 2. Town River running N-S on the eastern side with gentle wider swan cove south of the stone bridge!
   fillRect(tiles, 28, 4, 6, 28, "water");
-  fillRect(tiles, 29, 3, 4, 1, "water");
+  fillRect(tiles, 29, 3, 4, 1, "water"); // tapers cleanly into 3-tile waterfall mouth
+  fillRect(tiles, 27, 21, 7, 7, "water"); // organic rounded riverside cove below the bridge!
 
-  // Main entrance road from Farm (West, y=14..16) with cobble paving -> Grand Stone Town Square -> Carved Stone Bridge across river -> East cottage lane!
-  fillRect(tiles, 0, 14, 11, 3, "dirt");
-  fillRect(tiles, 3, 14, 7, 3, "cobble");
-  fillRect(tiles, 10, 11, 17, 11, "pavement");
-  fillRect(tiles, 27, 14, 11, 3, "pavement");
-  fillRect(tiles, 36, 13, 2, 1, "pavement"); // connects cleanly to East Blue Cottage front door!
-  fillRect(tiles, 28, 14, 6, 3, "bridge_stone");
+  // 3. Stardew Pelican-Town-inspired MULTI-LEVEL Town Center!
+  // - Spacious 2-tile-deep Upper Town Inn Terrace (y=10..11)
+  fillRect(tiles, 11, 10, 15, 2, "pavement");
+  // - Real 2-row Sandstone Plaza Retaining Wall (y=12..13) + TWO wide Stone Staircases!
+  fillRect(tiles, 11, 12, 15, 2, "plaza_wall");
+  //   Central Grand Staircase (x=17..19) descending straight from Town Inn to Fountain Square!
+  fillRect(tiles, 17, 12, 3, 2, "plaza_stairs");
+  //   Western Side Staircase (x=12..14, 3 tiles wide so crisp stone step treads show in the middle!)
+  fillRect(tiles, 12, 12, 3, 2, "plaza_stairs");
 
-  // North-South side lanes in town
-  fillRect(tiles, 17, 8, 3, 20, "pavement");
+  // - Raised scenic grassy earthen overlook on the SE bank across the river!
+  fillRect(tiles, 35, 20, 7, 2, "hill_wall");
+  fillRect(tiles, 37, 20, 2, 2, "hill_stairs");
 
-  // Tight base-wall collision rects (zero invisible walls!)
+  // - Lower Fountain Square (y=14..22) with CHAMFERED rounded outer corners & 2 lush recessed green park flowerbeds!
+  fillRect(tiles, 10, 14, 17, 9, "pavement");
+  //   Chamfer the outer plaza corners (tucked with bushes!) so nothing looks like a sharp square box
+  tiles[14][10] = "grass";
+  tiles[14][26] = "grass";
+  tiles[22][10] = "grass";
+  tiles[22][26] = "grass";
+  //   Two recessed Pelican-Town style green park flowerbeds flanking the splashing Fountain!
+  fillRect(tiles, 12, 17, 3, 3, "grass");
+  fillRect(tiles, 22, 17, 3, 3, "grass");
+
+  // - Warm sandstone cobblestone approach road from Farm (West, y=15..17) -> Town Square
+  fillRect(tiles, 0, 15, 11, 3, "dirt");
+  fillRect(tiles, 3, 15, 7, 3, "cobble_warm");
+  // - Blacksmith dusty workyard connecting smoothly down to the west road
+  fillRect(tiles, 4, 12, 5, 3, "dirt");
+
+  // - South Promenade to Market Stalls (stone steps into cozy warm cobblestone market courtyard!)
+  fillRect(tiles, 17, 23, 3, 4, "pavement");
+  fillRect(tiles, 12, 25, 13, 3, "dirt");
+  fillRect(tiles, 13, 25, 11, 3, "cobble_warm");
+  // - Curved path to SW stone cottage
+  fillRect(tiles, 10, 26, 3, 3, "dirt");
+
+  // - Carved Stone Bridge crossing Town River (y=15..17) -> East Cottage doorstep & hillside steps!
+  fillRect(tiles, 27, 15, 12, 3, "pavement");
+  fillRect(tiles, 36, 13, 2, 2, "pavement"); // connects directly to East Blue Cottage front door
+  fillRect(tiles, 37, 18, 2, 2, "pavement"); // clean stone approach straight down to SE hillside steps!
+  fillRect(tiles, 28, 15, 6, 3, "bridge_stone");
+
+  // 4. Tight base-wall collision rects (zero invisible walls!)
   const buildings: MapDef["buildings"] = [
     {
       id: "town_inn",
-      textureKey: "bldg_inn", // 240x192 = 15x12 tiles
+      textureKey: "bldg_inn", // 240x192 = 15x12 tiles — elevated on Upper Terrace!
       tx: 11,
-      ty: 10,
-      solidRects: [{ x: 11, y: 6, w: 15, h: 5 }],
+      ty: 9,
+      solidRects: [{ x: 11, y: 5, w: 15, h: 5 }],
       glowOffsets: [
         { dx: 3.5, dy: -2.0, radius: 58 },
         { dx: 7.5, dy: -2.5, radius: 64 },
@@ -72,8 +106,8 @@ export function createTownMap(): MapDef {
       textureKey: "bldg_stall", // 48x48 = 3x3 tiles
       frame: 1,
       tx: 13,
-      ty: 24,
-      solidRects: [{ x: 13, y: 23, w: 3, h: 2 }],
+      ty: 25,
+      solidRects: [{ x: 13, y: 24, w: 3, h: 2 }],
       glowOffsets: [{ dx: 1.5, dy: -1.5, radius: 44 }],
     },
     {
@@ -81,16 +115,16 @@ export function createTownMap(): MapDef {
       textureKey: "bldg_stall",
       frame: 0,
       tx: 17,
-      ty: 24,
-      solidRects: [{ x: 17, y: 23, w: 3, h: 2 }],
+      ty: 25,
+      solidRects: [{ x: 17, y: 24, w: 3, h: 2 }],
     },
     {
       id: "stall_crafts",
       textureKey: "bldg_stall",
       frame: 2,
       tx: 21,
-      ty: 24,
-      solidRects: [{ x: 21, y: 23, w: 3, h: 2 }],
+      ty: 25,
+      solidRects: [{ x: 21, y: 24, w: 3, h: 2 }],
     },
     {
       id: "town_cottage_east",
@@ -104,68 +138,105 @@ export function createTownMap(): MapDef {
       id: "town_cottage_south",
       textureKey: "bldg_house_stone", // 112x96 = 7x6 tiles
       tx: 3,
-      ty: 28,
-      solidRects: [{ x: 3, y: 25, w: 7, h: 4 }],
+      ty: 29,
+      solidRects: [{ x: 3, y: 26, w: 7, h: 4 }],
       glowOffsets: [{ dx: 3.5, dy: -2, radius: 48 }],
     },
   ];
 
-  // REAL carved stone-arch bridge spanning Town River (x=27..34, y=13..17)!
+  // REAL carved stone-arch bridge spanning Town River (x=27..34, y=14..18)!
   const bridges: MapDef["bridges"] = [
-    { kind: "stone_h", tx: 27, ty: 13 },
+    { kind: "stone_h", tx: 27, ty: 14 },
   ];
 
   const props: MapDef["props"] = [
-    // Animated waterfall pouring down northern cliff into river!
+    // Animated waterfall pouring flush down northern cliff into river!
     { kind: "waterfall", tx: 30, ty: 3 },
-    // Town Square Fountain (2 tiles wide: x=18..19, y=16)
-    { kind: "fountain", tx: 18, ty: 16, solid: true, solidW: 2 },
-    // Street lanterns
-    { kind: "lantern", tx: 11, ty: 12, solid: true },
-    { kind: "lantern", tx: 25, ty: 12, solid: true },
-    { kind: "lantern", tx: 11, ty: 20, solid: true },
-    { kind: "lantern", tx: 25, ty: 20, solid: true },
-    { kind: "lantern", tx: 35, ty: 13, solid: true },
-    // Wooden benches (exact 2-tile width)
-    { kind: "bench", tx: 13, ty: 13, solid: true, solidW: 2 },
-    { kind: "bench", tx: 21, ty: 13, solid: true, solidW: 2 },
-    // Festive bunting & road sign
-    { kind: "bunting", tx: 15, ty: 21 },
-    { kind: "sign", tx: 2, ty: 13, solid: true, label: "West -> Meadowbrook Farm" },
-    // Flower planter barrels beside Inn, Blacksmith, Town Fountain, and Market Stalls!
-    { kind: "flower_barrel", tx: 10, ty: 10, variant: 1, solid: true },
-    { kind: "flower_barrel", tx: 26, ty: 10, variant: 2, solid: true },
-    { kind: "flower_barrel", tx: 16, ty: 16, variant: 4, solid: true },
-    { kind: "flower_barrel", tx: 21, ty: 16, variant: 3, solid: true },
-    { kind: "flower_barrel", tx: 12, ty: 24, variant: 3, solid: true },
-    { kind: "flower_barrel", tx: 24, ty: 24, variant: 4, solid: true },
-    { kind: "wood_pile", tx: 2, ty: 27, solid: true },
-    // Lush trimmed town hedges framing the riverside promenade (just like Kenmi's town demo!)
+    // Town Square Fountain (2 tiles wide: x=18..19, y=18)
+    { kind: "fountain", tx: 18, ty: 18, solid: true, solidW: 2 },
+    // Upper terrace low stone balcony railings along y=11 (leaving y=10 wide open for strolling!)
+    { kind: "stone_fence", tx: 15, ty: 11, solid: true },
+    { kind: "stone_fence", tx: 16, ty: 11, solid: true },
+    { kind: "stone_fence", tx: 20, ty: 11, solid: true },
+    { kind: "stone_fence", tx: 21, ty: 11, solid: true },
+    { kind: "stone_fence", tx: 22, ty: 11, solid: true },
+    { kind: "stone_fence", tx: 23, ty: 11, solid: true },
+    { kind: "stone_fence", tx: 24, ty: 11, solid: true },
+    // Street lanterns framing terrace stairs, plaza corners & river bridge
+    { kind: "lantern", tx: 11, ty: 14, solid: true },
+    { kind: "lantern", tx: 25, ty: 14, solid: true },
+    { kind: "lantern", tx: 11, ty: 21, solid: true },
+    { kind: "lantern", tx: 25, ty: 21, solid: true },
+    { kind: "lantern", tx: 35, ty: 14, solid: true },
+    // Wooden park benches facing the Fountain & flowerbeds!
+    { kind: "bench", tx: 13, ty: 15, solid: true, solidW: 2 },
+    { kind: "bench", tx: 22, ty: 15, solid: true, solidW: 2 },
+    // Festive bunting & readable road sign
+    { kind: "bunting", tx: 15, ty: 22 },
+    { kind: "sign", tx: 2, ty: 14, solid: true, label: "West -> Meadowbrook Farm" },
+    // Flower planter barrels beside Inn terrace, Fountain, and Market Stalls!
+    { kind: "flower_barrel", tx: 11, ty: 11, variant: 1, solid: true },
+    { kind: "flower_barrel", tx: 25, ty: 11, variant: 2, solid: true },
+    { kind: "flower_barrel", tx: 16, ty: 18, variant: 4, solid: true },
+    { kind: "flower_barrel", tx: 21, ty: 18, variant: 3, solid: true },
+    { kind: "flower_barrel", tx: 12, ty: 25, variant: 3, solid: true },
+    { kind: "flower_barrel", tx: 24, ty: 25, variant: 4, solid: true },
+    { kind: "wood_pile", tx: 2, ty: 28, solid: true },
+    { kind: "wood_pile", tx: 1, ty: 12, solid: true },
+
+    // Lush recessed green park flowerbeds (left: x=12..14, y=17..19; right: x=22..24, y=17..19)
+    { kind: "bush", tx: 13, ty: 18, variant: 0, solid: true },
+    { kind: "flower", tx: 12, ty: 17, variant: 0 },
+    { kind: "flower", tx: 14, ty: 17, variant: 1 },
+    { kind: "flower", tx: 12, ty: 19, variant: 2 },
+    { kind: "flower", tx: 14, ty: 19, variant: 3 },
+    { kind: "bush", tx: 23, ty: 18, variant: 1, solid: true },
+    { kind: "flower", tx: 22, ty: 17, variant: 3 },
+    { kind: "flower", tx: 24, ty: 17, variant: 0 },
+    { kind: "flower", tx: 22, ty: 19, variant: 1 },
+    { kind: "flower", tx: 24, ty: 19, variant: 2 },
+
+    // Bushes & mossy rocks softening chamfered plaza corners, cliff bases & river banks!
+    { kind: "bush", tx: 10, ty: 14, variant: 2, solid: true },
+    { kind: "bush", tx: 26, ty: 14, variant: 0, solid: true },
+    { kind: "bush", tx: 10, ty: 22, variant: 1, solid: true },
+    { kind: "bush", tx: 26, ty: 22, variant: 2, solid: true },
+    { kind: "bush", tx: 2, ty: 18, variant: 0, solid: true },
+    { kind: "bush", tx: 9, ty: 19, variant: 1, solid: true },
+    { kind: "bush", tx: 34, ty: 8, variant: 2, solid: true },
+    { kind: "bush", tx: 35, ty: 19, variant: 0, solid: true },
+    { kind: "bush", tx: 40, ty: 19, variant: 1, solid: true },
+    { kind: "boulder", tx: 27, ty: 4, variant: 0, solid: true },
+    { kind: "boulder", tx: 34, ty: 4, variant: 1, solid: true },
+    { kind: "boulder", tx: 35, ty: 22, variant: 0, solid: true },
+    { kind: "boulder", tx: 26, ty: 28, variant: 2, solid: true },
+    { kind: "step_stone", tx: 10, ty: 16, variant: 0 },
+    { kind: "step_stone", tx: 38, ty: 22, variant: 2 },
+
+    // Lush trimmed town hedges framing the riverside promenade
     { kind: "hedge", tx: 26, ty: 4, solid: true },
     { kind: "hedge", tx: 26, ty: 5, solid: true },
     { kind: "hedge", tx: 26, ty: 6, solid: true },
     { kind: "hedge", tx: 26, ty: 7, solid: true },
     { kind: "hedge", tx: 26, ty: 8, solid: true },
+    { kind: "hedge", tx: 26, ty: 19, solid: true },
     { kind: "hedge", tx: 26, ty: 20, solid: true },
-    { kind: "hedge", tx: 26, ty: 21, solid: true },
-    { kind: "hedge", tx: 26, ty: 22, solid: true },
     // Scenic framing trees in town parks
-    { kind: "fruit_tree", tx: 3, ty: 21, variant: 0, solid: true },
-    { kind: "small_tree", tx: 7, ty: 21, variant: 1, solid: true },
-    { kind: "small_tree", tx: 37, ty: 22, variant: 0, solid: true },
+    { kind: "fruit_tree", tx: 3, ty: 22, variant: 0, solid: true },
+    { kind: "small_tree", tx: 7, ty: 22, variant: 1, solid: true },
+    { kind: "small_tree", tx: 36, ty: 25, variant: 0, solid: true },
     { kind: "fruit_tree", tx: 39, ty: 26, variant: 2, solid: true },
     // River life: swans, ducks, lilypads, cattails!
-    { kind: "swim_swan", tx: 30, ty: 21 },
+    { kind: "swim_swan", tx: 29, ty: 23 },
     { kind: "swim_duck", tx: 31, ty: 10 },
-    { kind: "lilypad", tx: 29, ty: 20, variant: 0 },
-    { kind: "lilypad", tx: 32, ty: 24, variant: 2 },
+    { kind: "lilypad", tx: 29, ty: 21, variant: 0 },
+    { kind: "lilypad", tx: 32, ty: 25, variant: 2 },
     { kind: "cattail", tx: 28, ty: 10, variant: 0 },
     { kind: "cattail", tx: 33, ty: 26, variant: 1 },
-    { kind: "water_rock", tx: 29, ty: 27, variant: 0 },
+    { kind: "water_rock", tx: 28, ty: 26, variant: 0 },
     // Town flowers
-    { kind: "flower", tx: 12, ty: 18, variant: 0 },
-    { kind: "flower", tx: 24, ty: 18, variant: 2 },
-    { kind: "flower", tx: 36, ty: 20, variant: 4 },
+    { kind: "flower", tx: 36, ty: 19, variant: 4 },
+    { kind: "flower", tx: 39, ty: 23, variant: 1 },
   ];
 
   const npcs: MapDef["npcs"] = [
@@ -175,7 +246,7 @@ export function createTownMap(): MapDef {
       role: "general_store",
       textureKey: "npc_farmer_bob",
       tx: 15,
-      ty: 25,
+      ty: 26,
       greeting: "Welcome to Blossom Market! Fresh seasonal seeds & supplies ready for your farm.",
     },
     {
@@ -192,7 +263,7 @@ export function createTownMap(): MapDef {
   const warps: MapDef["warps"] = [
     {
       id: "to_farm",
-      rect: { x: 0, y: 14, w: 1, h: 3 },
+      rect: { x: 0, y: 15, w: 1, h: 3 },
       targetZone: "farm",
       targetTx: 41,
       targetTy: 11,
@@ -206,7 +277,7 @@ export function createTownMap(): MapDef {
       kind: "npc",
       npcId: "npc_farmer_bob",
       tx: 15,
-      ty: 25,
+      ty: 26,
       radiusTiles: 2.3,
       label: "Talk to Farmer Bob (Seeds & Shop)",
     },
@@ -236,6 +307,6 @@ export function createTownMap(): MapDef {
     npcs,
     warps,
     interactSpots,
-    defaultSpawn: { tx: 3, ty: 15 },
+    defaultSpawn: { tx: 3, ty: 16 },
   };
 }

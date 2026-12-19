@@ -120,6 +120,7 @@ export class BootScene extends Phaser.Scene {
     this.load.image("path_mid", `${S}/tiles/grass/Path_Middle.png`);
     this.load.spritesheet("path_decor", `${S}/tiles/grass/Path_Decoration.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("cobble_road", `${S}/tiles/cobble_road/Cobble_Road_1.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("cobble_warm", `${S}/tiles/cobble_road/Cobble_Road_2.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("pavement_tiles", `${S}/tiles/Pavement_Tiles.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("deck_tiles", `${S}/tiles/Wooden_Deck_Tiles.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("hedge_tiles", `${S}/tiles/Hedge_Tiles.png`, { frameWidth: 16, frameHeight: 16 });
@@ -188,6 +189,7 @@ export class BootScene extends Phaser.Scene {
     this.load.spritesheet("ores_sheet", `${S}/outdoor_decor/Ores.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("outdoor_decor", `${S}/outdoor_decor/Outdoor_Decor.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("fences_sheet", `${S}/outdoor_decor/Fences.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("stone_fence_sheet", `${S}/outdoor_decor/Stone_Fence_Small.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("white_fence_sheet", `${S}/outdoor_decor/White_Fence.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("scarecrows_sheet", `${S}/outdoor_decor/Scarecrows.png`, { frameWidth: 32, frameHeight: 32 });
     this.load.spritesheet("lantern_posts", `${S}/outdoor_decor/Lanter_Posts.png`, { frameWidth: 16, frameHeight: 48 });
@@ -316,8 +318,10 @@ export class BootScene extends Phaser.Scene {
     addFrame("prop_barrels", "barrel_pink", 48, 32, 16, 32);
     addFrame("prop_barrels", "barrel_blue", 80, 32, 16, 32);
 
-    // Stacked firewood pile (Outdoor_Decor.png)
+    // Stacked firewood pile & fallen rustic logs (Outdoor_Decor.png — clean pixel-tight crops!)
     addFrame("outdoor_decor", "wood_pile", 0, 192, 16, 32);
+    addFrame("outdoor_decor", "log_sprout", 3, 111, 29, 17);
+    addFrame("outdoor_decor", "log_plain", 66, 112, 29, 14);
 
     this.createSharedAnimations();
     this.scene.start("TitleScene");
@@ -336,14 +340,22 @@ export class BootScene extends Phaser.Scene {
     };
 
     safeAnim("water_shimmer", "water_mid_anim", 0, 7, 5);
-    if (!this.anims.exists("beach_wave_n") && this.textures.exists("beach_tiles")) {
+    const addBeachWave = (key: string, baseFrame: number) => {
+      if (this.anims.exists(key) || !this.textures.exists("beach_tiles")) return;
       this.anims.create({
-        key: "beach_wave_n",
-        frames: [61, 66, 71, 76, 81, 86].map((frame) => ({ key: "beach_tiles", frame })),
+        key,
+        frames: [0, 5, 10, 15, 20, 25].map((off) => ({ key: "beach_tiles", frame: baseFrame + off })),
         frameRate: 3,
         repeat: -1,
       });
-    }
+    };
+    addBeachWave("beach_wave_n", 61);
+    addBeachWave("beach_cove_nw", 3);
+    addBeachWave("beach_cove_ne", 4);
+    addBeachWave("beach_tip_ne", 60);
+    addBeachWave("beach_tip_nw", 62);
+    addBeachWave("beach_edge_e", 30);
+    addBeachWave("beach_edge_w", 32);
     safeAnim("waterfall_flow", "waterfall_anim", 0, 5, 8);
     safeAnim("windmill_spin", "windmill_sail_anim", 0, 3, 5);
     safeAnim("chimney_puff", "chimney_smoke", 0, 9, 6);
