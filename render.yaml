@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: meadowbrook-coop-farm
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: PORT
+        value: "2567"
+      - key: SAVE_DIR
+        value: /app/server/saves
+    # Note: Render Free tier uses ephemeral disk (use the in-game Settings -> Save Backup
+    # Export/Import JSON feature, or upgrade to Starter + attach a Persistent Disk mounted at /data/saves).

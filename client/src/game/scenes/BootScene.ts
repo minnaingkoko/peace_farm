@@ -1,0 +1,311 @@
+import Phaser from "phaser";
+import {
+  HAIR_COLORS,
+  HAIR_STYLES,
+  PANTS_COLORS,
+  SHIRT_COLORS,
+  SHIRT_STYLES,
+  SHOE_COLORS,
+} from "@farm/shared";
+import {
+  getHairKey,
+  getHairPath,
+  getPantsKey,
+  getPantsPath,
+  getShirtKey,
+  getShirtPath,
+  getShoesKey,
+  getShoesPath,
+} from "../assets/playerAssetPaths.ts";
+
+export class BootScene extends Phaser.Scene {
+  constructor() {
+    super("BootScene");
+  }
+
+  preload(): void {
+    const { width, height } = this.scale;
+    const cx = width / 2;
+    const cy = height / 2;
+
+    this.cameras.main.setBackgroundColor("#1b2820");
+
+    const title = this.add
+      .text(cx, cy - 34, "MEADOWBROOK FARM", {
+        fontFamily: "PixelFont, monospace",
+        fontSize: "24px",
+        color: "#f7e3a1",
+      })
+      .setOrigin(0.5);
+
+    const barBg = this.add.rectangle(cx, cy + 8, 280, 18, 0x2d3f33).setStrokeStyle(2, 0xd4b270);
+    const barFill = this.add.rectangle(cx - 136, cy + 8, 4, 12, 0x86d46b).setOrigin(0, 0.5);
+    const pctText = this.add
+      .text(cx, cy + 32, "Loading cozy pixel art...", {
+        fontFamily: "PixelFont, monospace",
+        fontSize: "12px",
+        color: "#cfe2c7",
+      })
+      .setOrigin(0.5);
+
+    this.load.on("progress", (p: number) => {
+      barFill.width = Math.max(4, Math.round(272 * p));
+      pctText.setText(`Loading assets... ${Math.round(p * 100)}%`);
+    });
+
+    this.load.on("complete", () => {
+      title.destroy();
+      barBg.destroy();
+      barFill.destroy();
+      pctText.destroy();
+    });
+
+    const S = "/assets/sprites";
+
+    // ==================== PLAYER LAYERS (576x3584 -> 64x64) ====================
+    this.load.spritesheet("pl_base", `${S}/player/player_base/Player_Base_animations.png`, {
+      frameWidth: 64,
+      frameHeight: 64,
+    });
+    this.load.spritesheet("pl_hands", `${S}/player/hands/Hands_1_Bare.png`, {
+      frameWidth: 64,
+      frameHeight: 64,
+    });
+    this.load.spritesheet("pl_hat", `${S}/player/accessories/Farmer_Hat_1.png`, {
+      frameWidth: 64,
+      frameHeight: 64,
+    });
+    this.load.spritesheet("pl_iron_tools", `${S}/player/tools/iron/Iron_Tools.png`, {
+      frameWidth: 64,
+      frameHeight: 64,
+    });
+    this.load.spritesheet("pl_fishing_rod", `${S}/player/tools/fishing_rod/Wooden_Fishing_Rod.png`, {
+      frameWidth: 64,
+      frameHeight: 64,
+    });
+
+    for (const s of HAIR_STYLES) {
+      for (const c of HAIR_COLORS) {
+        this.load.spritesheet(getHairKey(s, c), getHairPath(s, c), { frameWidth: 64, frameHeight: 64 });
+      }
+    }
+    for (const st of SHIRT_STYLES) {
+      for (const c of SHIRT_COLORS) {
+        this.load.spritesheet(getShirtKey(st, c), getShirtPath(st, c), { frameWidth: 64, frameHeight: 64 });
+      }
+    }
+    for (const c of PANTS_COLORS) {
+      this.load.spritesheet(getPantsKey(c), getPantsPath(c), { frameWidth: 64, frameHeight: 64 });
+    }
+    for (const c of SHOE_COLORS) {
+      this.load.spritesheet(getShoesKey(c), getShoesPath(c), { frameWidth: 64, frameHeight: 64 });
+    }
+
+    // ==================== TILESETS (16x16) ====================
+    for (let i = 1; i <= 4; i++) {
+      this.load.image(`grass_mid_${i}`, `${S}/tiles/grass/Grass_${i}_Middle.png`);
+      this.load.spritesheet(`grass_tiles_${i}`, `${S}/tiles/grass/Grass_Tiles_${i}.png`, {
+        frameWidth: 16,
+        frameHeight: 16,
+      });
+      this.load.spritesheet(`water_tile_${i}`, `${S}/tiles/water/Water_Tile_${i}.png`, {
+        frameWidth: 16,
+        frameHeight: 16,
+      });
+      this.load.spritesheet(`cliff_tile_${i}`, `${S}/tiles/cliff/Stone_Cliff_${i}_Tile.png`, {
+        frameWidth: 16,
+        frameHeight: 16,
+      });
+    }
+    this.load.image("path_mid", `${S}/tiles/grass/Path_Middle.png`);
+    this.load.spritesheet("path_decor", `${S}/tiles/grass/Path_Decoration.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("cobble_road", `${S}/tiles/cobble_road/Cobble_Road_1.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("pavement_tiles", `${S}/tiles/Pavement_Tiles.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("deck_tiles", `${S}/tiles/Wooden_Deck_Tiles.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("beach_tiles", `${S}/tiles/beach/Beach_Tiles.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("water_mid_anim", `${S}/tiles/water/Water_Middle_Anim_1.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("water_foam", `${S}/tiles/water/Water_Foam_Animation.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("fish_spot_anim", `${S}/tiles/water/Fish_Animated_Tile.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("waterfall_anim", `${S}/tiles/waterfall/Waterfall_1.png`, { frameWidth: 48, frameHeight: 80 });
+    this.load.image("bridge_wood", `${S}/tiles/bridge/Bridge_Wood.png`);
+    this.load.image("bridge_stone_h", `${S}/tiles/bridge/Bridge_Stone_Horizontal.png`);
+
+    this.load.spritesheet("farmland_dry", `${S}/tiles/farmland/FarmLand_Tile.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("farmland_wet", `${S}/tiles/farmland/FarmLand_Wet_Tile.png`, { frameWidth: 16, frameHeight: 16 });
+
+    // Interiors
+    this.load.spritesheet("wood_floor", `${S}/buildings/houses_interiors/Wood_Floor_Tiles.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("interior_walls", `${S}/buildings/houses_interiors/Interior_Walls.png`, { frameWidth: 16, frameHeight: 16 });
+
+    // ==================== CROPS & ICONS ====================
+    this.load.spritesheet("crops_sheet", `${S}/crops/Crops.png`, { frameWidth: 16, frameHeight: 32 });
+    this.load.spritesheet("icon_tools", `${S}/icons/outline/Tool_Icons_Outline.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("icon_resources", `${S}/icons/outline/Resources_Icons_Outline.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("icon_food", `${S}/icons/outline/Food_Icons_Outline.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("icon_other", `${S}/icons/outline/Other_Icons_Outline.png`, { frameWidth: 16, frameHeight: 16 });
+
+    // ==================== BUILDINGS ====================
+    this.load.image("bldg_farmhouse", `${S}/buildings/buildings/houses/wood/House_2_Wood_Base_Red.png`);
+    this.load.image("bldg_house_blue", `${S}/buildings/buildings/houses/wood/House_1_Wood_Base_Blue.png`);
+    this.load.image("bldg_house_stone", `${S}/buildings/buildings/houses/stone/House_4_Stone_Base_Red.png`);
+    this.load.image("bldg_silo", `${S}/buildings/buildings/unique_buildings/silo/Silo.png`);
+    this.load.spritesheet("bldg_coop", `${S}/buildings/buildings/unique_buildings/coop/Coop_Base_Red.png`, {
+      frameWidth: 80,
+      frameHeight: 128,
+    });
+    this.load.image("bldg_barn", `${S}/buildings/buildings/unique_buildings/barn/Barn_Red_Red.png`);
+    this.load.spritesheet("bldg_windmill", `${S}/buildings/buildings/unique_buildings/windmill/Windmill.png`, {
+      frameWidth: 64,
+      frameHeight: 112,
+    });
+    this.load.spritesheet("windmill_sail_anim", `${S}/buildings/buildings/unique_buildings/windmill/Windmill_Sail_Anim.png`, {
+      frameWidth: 64,
+      frameHeight: 80,
+    });
+    this.load.image("bldg_inn", `${S}/buildings/buildings/unique_buildings/inn/Inn_Red.png`);
+    this.load.image("bldg_blacksmith", `${S}/buildings/buildings/unique_buildings/blacksmith_house/Blacksmith_House_Red.png`);
+    this.load.spritesheet("bldg_stall", `${S}/buildings/buildings/unique_buildings/stalls/Market_Stalls.png`, {
+      frameWidth: 48,
+      frameHeight: 48,
+    });
+    this.load.image("bldg_fisherman", `${S}/buildings/buildings/unique_buildings/fisherman_house/Fisherman_House_Base_Blue.png`);
+
+    // ==================== TREES, ROCKS, DECOR, HOUSE DECOR ====================
+    this.load.spritesheet("tree_oak", `${S}/trees/Big_Oak_Tree.png`, { frameWidth: 64, frameHeight: 80 });
+    this.load.spritesheet("tree_birch", `${S}/trees/Big_Birch_Tree.png`, { frameWidth: 32, frameHeight: 80 });
+    this.load.spritesheet("tree_spruce", `${S}/trees/Big_Spruce_tree.png`, { frameWidth: 64, frameHeight: 80 });
+    this.load.image("leaf_oak", `${S}/trees/Oak_Leaf_Particle.png`);
+    this.load.image("leaf_birch", `${S}/trees/Birch_Leaf_Particle.png`);
+
+    this.load.spritesheet("ores_sheet", `${S}/outdoor_decor/Ores.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("outdoor_decor", `${S}/outdoor_decor/Outdoor_Decor.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("fences_sheet", `${S}/outdoor_decor/Fences.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("scarecrows_sheet", `${S}/outdoor_decor/Scarecrows.png`, { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet("lantern_posts", `${S}/outdoor_decor/Lanter_Posts.png`, { frameWidth: 16, frameHeight: 48 });
+    this.load.image("prop_well", `${S}/outdoor_decor/Well.png`);
+    this.load.spritesheet("prop_hay", `${S}/outdoor_decor/Hay_Bales.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.image("prop_trough", `${S}/outdoor_decor/Water_Troughs.png`);
+    this.load.spritesheet("prop_benches", `${S}/outdoor_decor/Benches.png`, { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet("prop_signs", `${S}/outdoor_decor/Signs.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("prop_fountain_anim", `${S}/outdoor_decor/outdoor_decor_animations/other_animations/Fountain_Anim.png`, {
+      frameWidth: 32,
+      frameHeight: 48,
+    });
+    this.load.spritesheet("prop_campfire_anim", `${S}/outdoor_decor/outdoor_decor_animations/other_animations/Campfire_Anim.png`, {
+      frameWidth: 16,
+      frameHeight: 32,
+    });
+    this.load.spritesheet("prop_boat_anim", `${S}/outdoor_decor/outdoor_decor_animations/other_animations/Boat_Anim.png`, {
+      frameWidth: 48,
+      frameHeight: 48,
+    });
+    this.load.spritesheet("prop_bunting_anim", `${S}/outdoor_decor/outdoor_decor_animations/other_animations/Pole_and_Bunting_1_Anim.png`, {
+      frameWidth: 32,
+      frameHeight: 32,
+    });
+    this.load.spritesheet("prop_chest_anim", `${S}/buildings/house_decor/Chest_Anim.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("prop_gold_chest", `${S}/buildings/house_decor/Golden_Chest_Anim.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("chimney_smoke", `${S}/buildings/house_decor/Chimney_smoke_Anim.png`, { frameWidth: 16, frameHeight: 32 });
+    this.load.spritesheet("prop_beds", `${S}/buildings/house_decor/Beds.png`, { frameWidth: 16, frameHeight: 32 });
+    this.load.spritesheet("prop_fireplace_anim", `${S}/outdoor_decor/outdoor_decor_animations/other_animations/Fireplace_Anim.png`, {
+      frameWidth: 32,
+      frameHeight: 48,
+    });
+    this.load.image("prop_carpets", `${S}/buildings/house_decor/Carpets.png`);
+    this.load.image("prop_tables", `${S}/buildings/house_decor/Tables.png`);
+    this.load.spritesheet("prop_plants", `${S}/buildings/house_decor/House_Plants.png`, { frameWidth: 16, frameHeight: 32 });
+
+    // Animated flowers & water plants
+    this.load.spritesheet("anim_flower_1", `${S}/outdoor_decor/outdoor_decor_animations/grass_animations/Flower_Grass_1_Anim.png`, {
+      frameWidth: 16,
+      frameHeight: 16,
+    });
+    this.load.spritesheet("anim_flower_2", `${S}/outdoor_decor/outdoor_decor_animations/grass_animations/Flower_Grass_5_Anim.png`, {
+      frameWidth: 16,
+      frameHeight: 16,
+    });
+    this.load.spritesheet("anim_lilypad", `${S}/outdoor_decor/outdoor_decor_animations/water_decor_animations/water_plants/Lillypad_Green_2_Anim.png`, {
+      frameWidth: 16,
+      frameHeight: 16,
+    });
+    this.load.spritesheet("anim_cattail", `${S}/outdoor_decor/outdoor_decor_animations/water_decor_animations/water_plants/Cattail_1_Anim.png`, {
+      frameWidth: 16,
+      frameHeight: 16,
+    });
+
+    // ==================== ANIMALS & AMBIENT CRITTERS ====================
+    this.load.spritesheet("ani_chicken_1", `${S}/animals/chicken/Chicken_01.png`, { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet("ani_chicken_2", `${S}/animals/chicken/Chicken_04.png`, { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet("ani_chicken_3", `${S}/animals/chicken/Chicken_08.png`, { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet("ani_cow_1", `${S}/animals/cow/Cow_01.png`, { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet("ani_cow_2", `${S}/animals/cow/Cow_04.png`, { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet("ani_sheep_1", `${S}/animals/sheep/Sheep_01.png`, { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet("ani_sheep_2", `${S}/animals/sheep/Sheep_04.png`, { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet("ani_butterfly", `${S}/animals/butterfly/Butterfly.png`, { frameWidth: 8, frameHeight: 8 });
+
+    // ==================== NPCs (64x64) ====================
+    this.load.spritesheet("npc_farmer_bob", `${S}/npcs/Farmer_Bob.png`, { frameWidth: 64, frameHeight: 64 });
+    this.load.spritesheet("npc_lumberjack_jack", `${S}/npcs/Lumberjack_Jack.png`, { frameWidth: 64, frameHeight: 64 });
+    this.load.spritesheet("npc_fisherman_fin", `${S}/npcs/Fisherman_Fin.png`, { frameWidth: 64, frameHeight: 64 });
+
+    // ==================== WEATHER ====================
+    this.load.spritesheet("weather_clouds", `${S}/weather/Clouds.png`, { frameWidth: 64, frameHeight: 64 });
+    this.load.image("weather_rain", `${S}/weather/Rain_Drop.png`);
+    this.load.spritesheet("weather_rain_impact", `${S}/weather/Rain_Drop_Impact.png`, { frameWidth: 16, frameHeight: 16 });
+  }
+
+  create(): void {
+    // Define exact sub-frames on irregular-grid decor sheets for pixel-perfect centering
+    if (this.textures.exists("prop_carpets")) {
+      this.textures.get("prop_carpets").add("royal_rug", 0, 0, 560, 48, 48);
+    }
+    if (this.textures.exists("prop_tables")) {
+      this.textures.get("prop_tables").add("wood_table", 0, 0, 64, 56, 36);
+    }
+    if (this.textures.exists("prop_trough")) {
+      this.textures.get("prop_trough").add("filled_trough", 0, 16, 0, 32, 16);
+    }
+
+    this.createSharedAnimations();
+    this.scene.start("TitleScene");
+    window.dispatchEvent(new CustomEvent("meadowbrook:assets-ready"));
+  }
+
+  private createSharedAnimations(): void {
+    const safeAnim = (key: string, texture: string, start: number, end: number, frameRate: number, repeat = -1) => {
+      if (this.anims.exists(key) || !this.textures.exists(texture)) return;
+      this.anims.create({
+        key,
+        frames: this.anims.generateFrameNumbers(texture, { start, end }),
+        frameRate,
+        repeat,
+      });
+    };
+
+    safeAnim("water_shimmer", "water_mid_anim", 0, 7, 5);
+    safeAnim("waterfall_flow", "waterfall_anim", 0, 5, 8);
+    safeAnim("windmill_spin", "windmill_sail_anim", 0, 3, 5);
+    safeAnim("chimney_puff", "chimney_smoke", 0, 9, 6);
+    safeAnim("fountain_splash", "prop_fountain_anim", 0, 7, 7);
+    safeAnim("campfire_burn", "prop_campfire_anim", 0, 7, 8);
+    safeAnim("fireplace_burn", "prop_fireplace_anim", 0, 7, 7);
+    safeAnim("boat_bob", "prop_boat_anim", 0, 3, 3);
+    safeAnim("bunting_wave", "prop_bunting_anim", 0, 7, 5);
+    safeAnim("lantern_flicker", "lantern_posts", 0, 5, 5);
+    safeAnim("flower_sway_1", "anim_flower_1", 0, 7, 4);
+    safeAnim("flower_sway_2", "anim_flower_2", 0, 7, 4);
+    safeAnim("lilypad_bob", "anim_lilypad", 0, 7, 4);
+    safeAnim("cattail_sway", "anim_cattail", 0, 7, 4);
+    safeAnim("butterfly_fly", "ani_butterfly", 0, 1, 7);
+    safeAnim("butterfly_fly_2", "ani_butterfly", 4, 5, 7);
+    safeAnim("butterfly_fly_3", "ani_butterfly", 6, 7, 7);
+    safeAnim("butterfly_fly_4", "ani_butterfly", 8, 9, 7);
+    safeAnim("rain_splash", "weather_rain_impact", 0, 6, 14, 0);
+    safeAnim("fish_bubbles", "fish_spot_anim", 0, 15, 7);
+
+    // NPC idle loops (row 0 = idle down, 6 frames)
+    safeAnim("npc_bob_idle", "npc_farmer_bob", 0, 5, 5);
+    safeAnim("npc_jack_idle", "npc_lumberjack_jack", 0, 5, 5);
+    safeAnim("npc_fin_idle", "npc_fisherman_fin", 0, 5, 5);
+  }
+}

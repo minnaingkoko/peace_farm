@@ -1,0 +1,1455 @@
+import { Room, type Client } from "colyseus";
+import {
+  ANIMALS_CATALOG,
+  CHEST_SIZE,
+  CRAFTING_RECIPES,
+  CROPS_BY_ID,
+  DAY_END_MIN,
+  DAY_START_MIN,
+  DAYS_PER_SEASON,
+  DEFAULT_APPEARANCE,
+  ENERGY_COSTS,
+  FISH_BY_ID,
+  getGeneralStoreStock,
+  getItemDef,
+  hasAdjacentWater,
+  isFarmableTile,
+  isInBounds,
+  isStaticSolidTile,
+  isWaterTile,
+  MAPS,
+  MAX_ENERGY,
+  MAX_WATER_CAN,
+  MS_PER_TEN_MINUTES,
+  rollFishForLocation,
+  SEASONS,
+  TILE_SIZE,
+  tileKey,
+  TOOL_UPGRADES,
+  type Appearance,
+  type ChatBroadcast,
+  type DaySummaryLine,
+  type DaySummaryPayload,
+  type EffectBroadcast,
+  type Facing,
+  type FishingBiteOffer,
+  type Season,
+  type Weather,
+  type ZoneId,
+} from "@farm/shared";
+import {
+  AnimalState,
+  ChestState,
+  DroppedItemState,
+  FarmRoomState,
+  InventorySlot,
+  PlayerState,
+  TileFarmState,
+  WorldObjectState,
+} from "../schema/FarmRoomState.ts";
+import {
+  extractPlayerProfile,
+  hydrateFarmState,
+  loadFarmFromDisk,
+  sanitizeRoomCode,
+  saveFarmToDisk,
+  serializeFarm,
+  type FarmSaveData,
+  type SavedPlayerProfile,
+} from "../persistence/SaveManager.ts";
+import {
+  addItem,
+  consumeFromSlot,
+  countItem,
+  createEmptySlots,
+  createStarterInventory,
+  removeItem,
+  splitSlot,
+  swapOrMergeSlots,
+} from "../systems/InventorySystem.ts";
+import {
+  nextObjId,
+  populateNewFarmWorld,
+  spawnDailyForageables,
+} from "../systems/WorldGenerator.ts";
+
+interface JoinOptions {
+  roomCode?: string;
+  farmName?: string;
+  playerId?: string;
+  name?: string;
+  appearance?: Partial<Appearance>;
+}
+
+const ANIMAL_NAMES: Record<"chicken" | "cow" | "sheep", string[]> = {
+  chicken: ["Clucky", "Sunny", "Pip", "Nugget", "Feather", "Daisy", "Biscuit", "Mochi"],
+  cow: ["Bella", "Clover", "Moochi", "Buttercup", "Rosie", "Maple", "Milky"],
+  sheep: ["Woolly", "Cloud", "Cotton", "Fluffy", "Marshmallow", "Puff"],
+};
+
+export class FarmRoom extends Room {
+  state = new FarmRoomState();
+  maxClients = 8;
+
+  private shippingBin = new Map<string, number>();
+  private playerProfiles = new Map<string, SavedPlayerProfile>();
+  private activeFishingOffers = new Map<string, FishingBiteOffer>();
+  private summaryPaused = false;
+  private summaryReadyClients = new Set<string>();
+  private summaryTimeout: ReturnType<typeof setTimeout> | null = null;
+  private timeAccumMs = 0;
+  private animalTickAccumMs = 0;
+  private autoSaveAccumMs = 0;
+
+  onCreate(options: JoinOptions): void {
+    const code = sanitizeRoomCode(options.roomCode || this.generateCode());
+    this.state.roomCode = code;
+    this.state.farmName = (options.farmName || "Meadowbrook Farm").slice(0, 28);
+    this.setMetadata({ roomCode: code, farmName: this.state.farmName });
+
+    // Load saved farm from disk if it exists, else generate fresh starter world!
+    const saved = loadFarmFromDisk(code);
+    if (saved) {
+      hydrateFarmState(this.state, saved, this.shippingBin, this.playerProfiles);
+      this.state.roomCode = code;
+      console.log(`[FarmRoom] Loaded saved farm ${code} (Y${this.state.year} ${this.state.season} D${this.state.day})`);
+    } else {
+      populateNewFarmWorld(this.state);
+      saveFarmToDisk(this.state, this.shippingBin, this.playerProfiles);
+      console.log(`[FarmRoom] Created new farm ${code}`);
+    }
+
+    this.registerMessageHandlers();
+
+    // 250ms simulation tick for clock, animal wander AI, and auto-save
+    this.setSimulationInterval((dt) => this.onTick(dt), 250);
+  }
+
+  onJoin(client: Client, options: JoinOptions = {}): void {
+    const playerId = (options.playerId || client.sessionId).slice(0, 48);
+    const savedProf = this.playerProfiles.get(playerId);
+
+    const player = new PlayerState();
+    player.sessionId = client.sessionId;
+    player.playerId = playerId;
+
+    const cleanName = (options.name || savedProf?.name || "Farmer").trim().slice(0, 18) || "Farmer";
+    player.name = cleanName;
+
+    // Spawn at farm front yard
+    const spawn = MAPS.farm.defaultSpawn;
+    const offset = (this.state.players.size % 4) - 1;
+    player.zone = "farm";
+    player.x = (spawn.tx + offset) * TILE_SIZE + 8;
+    player.y = spawn.ty * TILE_SIZE + 8;
+    player.facing = "down";
+    player.anim = "idle";
+    player.inBed = false;
+
+    const app = { ...DEFAULT_APPEARANCE, ...(savedProf?.appearance || {}), ...(options.appearance || {}) };
+    player.appearance.hairStyle = Math.max(1, Math.min(6, Number(app.hairStyle) || 1));
+    player.appearance.hairColor = app.hairColor || "Brown";
+    player.appearance.shirtStyle = app.shirtStyle || "farmer";
+    player.appearance.shirtColor = app.shirtColor || "Blue";
+    player.appearance.pantsColor = app.pantsColor || "Blue";
+    player.appearance.shoeColor = app.shoeColor || "Brown";
+    player.appearance.hasHat = !!app.hasHat;
+
+    if (savedProf) {
+      player.toolTier = savedProf.toolTier ?? 0;
+      player.waterCharges = savedProf.waterCharges ?? MAX_WATER_CAN;
+      player.energy = savedProf.energy ?? MAX_ENERGY;
+      player.selectedSlot = savedProf.selectedSlot ?? 0;
+      player.inventory = createEmptySlots(36);
+      for (let i = 0; i < 36; i++) {
+        const s = savedProf.inventory[i];
+        if (s && s.itemId && s.qty > 0) {
+          player.inventory[i].itemId = s.itemId;
+          player.inventory[i].qty = s.qty;
+        }
+      }
+    } else {
+      player.inventory = createStarterInventory();
+      player.waterCharges = MAX_WATER_CAN;
+      player.energy = MAX_ENERGY;
+      player.toolTier = 0;
+    }
+
+    this.state.players.set(client.sessionId, player);
+    this.updatePlayerCounts();
+    this.broadcastChat({
+      id: nextObjId("sys"),
+      sender: "System",
+      text: `${player.name} joined ${this.state.farmName}!`,
+      system: true,
+      ts: Date.now(),
+    });
+  }
+
+  async onDrop(client: Client): Promise<void> {
+    const p = this.state.players.get(client.sessionId);
+    if (p) {
+      this.playerProfiles.set(p.playerId, extractPlayerProfile(p));
+    }
+    try {
+      await this.allowReconnection(client, 20);
+    } catch {
+      this.cleanupPlayer(client.sessionId);
+    }
+  }
+
+  onLeave(client: Client): void {
+    this.cleanupPlayer(client.sessionId);
+  }
+
+  onDispose(): void {
+    if (this.summaryTimeout) clearTimeout(this.summaryTimeout);
+    saveFarmToDisk(this.state, this.shippingBin, this.playerProfiles);
+    console.log(`[FarmRoom] Disposed & saved farm ${this.state.roomCode}`);
+  }
+
+  private cleanupPlayer(sessionId: string): void {
+    const player = this.state.players.get(sessionId);
+    if (!player) return;
+    this.playerProfiles.set(player.playerId, extractPlayerProfile(player));
+    const name = player.name;
+    this.state.players.delete(sessionId);
+    this.activeFishingOffers.delete(sessionId);
+    this.summaryReadyClients.delete(sessionId);
+    this.updatePlayerCounts();
+    this.broadcastChat({
+      id: nextObjId("sys"),
+      sender: "System",
+      text: `${name} left the farm.`,
+      system: true,
+      ts: Date.now(),
+    });
+    saveFarmToDisk(this.state, this.shippingBin, this.playerProfiles);
+    this.checkAllSleeping();
+  }
+
+  private generateCode(): string {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let out = "";
+    for (let i = 0; i < 6; i++) {
+      out += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return out;
+  }
+
+  private updatePlayerCounts(): void {
+    let total = 0;
+    let sleeping = 0;
+    this.state.players.forEach((p) => {
+      total++;
+      if (p.inBed) sleeping++;
+    });
+    this.state.totalPlayers = total;
+    this.state.sleepingCount = sleeping;
+  }
+
+  private broadcastEffect(fx: EffectBroadcast): void {
+    this.broadcast("effect", fx);
+  }
+
+  private broadcastChat(msg: ChatBroadcast): void {
+    this.broadcast("chat", msg);
+  }
+
+  private sendToast(client: Client, text: string, kind: "info" | "error" | "good" = "info"): void {
+    client.send("toast", { text, kind });
+  }
+
+  // ==================== SIMULATION TICK ====================
+
+  private onTick(dt: number): void {
+    if (this.state.players.size === 0) return;
+
+    // 1. Advance game clock (paused only during Day Summary screen)
+    if (!this.summaryPaused) {
+      this.timeAccumMs += dt;
+      if (this.timeAccumMs >= MS_PER_TEN_MINUTES) {
+        this.timeAccumMs -= MS_PER_TEN_MINUTES;
+        this.state.minutesOfDay += 10;
+        if (this.state.minutesOfDay >= DAY_END_MIN) {
+          this.advanceToNextDay(true);
+        }
+      }
+    }
+
+    // 2. Animal wandering AI (~1.5s intervals)
+    this.animalTickAccumMs += dt;
+    if (this.animalTickAccumMs >= 1500) {
+      this.animalTickAccumMs = 0;
+      this.tickAnimals();
+    }
+
+    // 3. Auto-save every 60s
+    this.autoSaveAccumMs += dt;
+    if (this.autoSaveAccumMs >= 60_000) {
+      this.autoSaveAccumMs = 0;
+      saveFarmToDisk(this.state, this.shippingBin, this.playerProfiles);
+    }
+  }
+
+  private tickAnimals(): void {
+    const isNight = this.state.minutesOfDay >= 20 * 60;
+    const minX = 26 * TILE_SIZE + 8;
+    const maxX = 35 * TILE_SIZE + 8;
+    const minY = 15 * TILE_SIZE + 10;
+    const maxY = 18 * TILE_SIZE + 6;
+
+    this.state.animals.forEach((ani) => {
+      if (isNight) {
+        ani.anim = "sleep";
+        return;
+      }
+      const roll = Math.random();
+      if (roll < 0.38) {
+        ani.anim = "idle";
+      } else if (roll < 0.58) {
+        ani.anim = "eat";
+      } else {
+        const dx = (Math.random() - 0.5) * 32;
+        const dy = (Math.random() - 0.5) * 20;
+        const nx = Math.max(minX, Math.min(maxX, ani.x + dx));
+        const ny = Math.max(minY, Math.min(maxY, ani.y + dy));
+        if (Math.abs(nx - ani.x) > 1) {
+          ani.facing = nx > ani.x ? "right" : "left";
+        }
+        ani.x = Math.round(nx);
+        ani.y = Math.round(ny);
+        ani.anim = "walk";
+      }
+    });
+  }
+
+  // ==================== MESSAGE HANDLERS ====================
+
+  private registerMessageHandlers(): void {
+    this.onMessage("move", (client, msg: { zone?: string; x: number; y: number; facing: Facing; moving: boolean }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || this.summaryPaused) return;
+      // Reject stale in-flight move packets from a previous zone after a warp!
+      if (msg.zone && msg.zone !== p.zone) return;
+      const map = MAPS[p.zone as ZoneId];
+      if (!map) return;
+
+      const x = Math.max(8, Math.min(map.width * TILE_SIZE - 8, Number(msg.x) || p.x));
+      const y = Math.max(8, Math.min(map.height * TILE_SIZE - 8, Number(msg.y) || p.y));
+      // Cancel bed state if player walks away
+      if (p.inBed && (Math.abs(x - p.x) > 4 || Math.abs(y - p.y) > 4)) {
+        p.inBed = false;
+        this.updatePlayerCounts();
+      }
+      p.x = x;
+      p.y = y;
+      if (msg.facing === "down" || msg.facing === "up" || msg.facing === "left" || msg.facing === "right") {
+        p.facing = msg.facing;
+      }
+      if (p.anim === "idle" || p.anim === "walk" || p.anim === "sleep") {
+        p.anim = msg.moving ? "walk" : "idle";
+      }
+    });
+
+    this.onMessage("warp", (client, msg: { warpId: string }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || this.summaryPaused) return;
+      const map = MAPS[p.zone as ZoneId];
+      const warp = map?.warps.find((w) => w.id === msg.warpId);
+      if (!warp) return;
+
+      p.zone = warp.targetZone;
+      p.x = warp.targetTx * TILE_SIZE + 8;
+      p.y = warp.targetTy * TILE_SIZE + 8;
+      p.facing = warp.targetFacing;
+      p.anim = "idle";
+      if (p.inBed) {
+        p.inBed = false;
+        this.updatePlayerCounts();
+      }
+      this.activeFishingOffers.delete(client.sessionId);
+    });
+
+    this.onMessage("select_slot", (client, msg: { slot: number }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      const idx = Math.floor(Number(msg.slot));
+      if (idx >= 0 && idx < 10) p.selectedSlot = idx;
+    });
+
+    this.onMessage("use_item", (client, msg: { tx: number; ty: number; facing?: Facing }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || this.summaryPaused) return;
+      if (msg.facing) p.facing = msg.facing;
+      this.handleUseHeldItem(client, p, Math.floor(msg.tx), Math.floor(msg.ty));
+    });
+
+    this.onMessage("interact", (client, msg: { tx: number; ty: number }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || this.summaryPaused) return;
+      this.handleInteract(client, p, Math.floor(msg.tx), Math.floor(msg.ty));
+    });
+
+    this.onMessage("pickup", (client, msg: { dropId: string }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      const drop = this.state.droppedItems.get(msg.dropId);
+      if (!drop || drop.zone !== p.zone) return;
+      const dist = Math.hypot(drop.x - p.x, drop.y - p.y);
+      if (dist > 44) return;
+
+      const leftover = addItem(p.inventory, drop.itemId, drop.qty);
+      const picked = drop.qty - leftover;
+      if (picked > 0) {
+        this.broadcastEffect({
+          zone: p.zone as ZoneId,
+          kind: "pickup",
+          tx: Math.floor(drop.x / TILE_SIZE),
+          ty: Math.floor(drop.y / TILE_SIZE),
+          x: drop.x,
+          y: drop.y,
+          itemId: drop.itemId,
+          qty: picked,
+          playerId: p.sessionId,
+        });
+      }
+      if (leftover <= 0) {
+        this.state.droppedItems.delete(msg.dropId);
+      } else {
+        drop.qty = leftover;
+        this.sendToast(client, "Inventory full!", "error");
+      }
+    });
+
+    this.onMessage("inv_move", (client, msg: { from: number; to: number }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      swapOrMergeSlots(p.inventory, msg.from, p.inventory, msg.to);
+    });
+
+    this.onMessage("inv_split", (client, msg: { slot: number }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      splitSlot(p.inventory, msg.slot);
+    });
+
+    this.onMessage(
+      "chest_transfer",
+      (client, msg: { chestId: string; from: "player" | "chest"; fromIdx: number; to: "player" | "chest"; toIdx: number }) => {
+        const p = this.state.players.get(client.sessionId);
+        if (!p) return;
+        const chest = this.state.chests.get(msg.chestId);
+        if (!chest || chest.zone !== p.zone) return;
+        const src = msg.from === "player" ? p.inventory : chest.slots;
+        const dst = msg.to === "player" ? p.inventory : chest.slots;
+        swapOrMergeSlots(src, msg.fromIdx, dst, msg.toIdx);
+      }
+    );
+
+    this.onMessage("craft", (client, msg: { recipeId: string }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      const recipe = CRAFTING_RECIPES.find((r) => r.id === msg.recipeId);
+      if (!recipe) return;
+
+      for (const ing of recipe.ingredients) {
+        if (countItem(p.inventory, ing.itemId) < ing.qty) {
+          this.sendToast(client, "Not enough materials!", "error");
+          return;
+        }
+      }
+      // Verify inventory room
+      const hasSpace = Array.from(p.inventory).some(
+        (s) => !s.itemId || (s.itemId === recipe.outputItemId && s.qty + recipe.outputQty <= 99)
+      );
+      if (!hasSpace) {
+        this.sendToast(client, "Inventory is full!", "error");
+        return;
+      }
+      for (const ing of recipe.ingredients) {
+        removeItem(p.inventory, ing.itemId, ing.qty);
+      }
+      addItem(p.inventory, recipe.outputItemId, recipe.outputQty);
+      this.broadcastEffect({
+        zone: p.zone as ZoneId,
+        kind: "craft",
+        tx: Math.floor(p.x / TILE_SIZE),
+        ty: Math.floor(p.y / TILE_SIZE),
+        itemId: recipe.outputItemId,
+        qty: recipe.outputQty,
+      });
+      this.sendToast(client, `Crafted ${recipe.name}!`, "good");
+    });
+
+    this.onMessage("shop_buy", (client, msg: { itemId: string; qty?: number }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      const qty = Math.max(1, Math.min(20, Math.floor(msg.qty || 1)));
+      const stock = getGeneralStoreStock(this.state.season as Season);
+      const offer = stock.find((s) => s.itemId === msg.itemId);
+      if (!offer) {
+        this.sendToast(client, "Item not in stock this season.", "error");
+        return;
+      }
+      const totalCost = offer.price * qty;
+      if (this.state.gold < totalCost) {
+        this.sendToast(client, `Need ${totalCost}g (have ${this.state.gold}g).`, "error");
+        return;
+      }
+      const leftover = addItem(p.inventory, msg.itemId, qty);
+      const bought = qty - leftover;
+      if (bought <= 0) {
+        this.sendToast(client, "Inventory full!", "error");
+        return;
+      }
+      this.state.gold -= offer.price * bought;
+      const def = getItemDef(msg.itemId);
+      this.sendToast(client, `Bought ${bought}× ${def?.name || msg.itemId}!`, "good");
+    });
+
+    this.onMessage("shop_sell", (client, msg: { slotIndex: number; qty?: number; bonusFish?: boolean }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      const slot = p.inventory[msg.slotIndex];
+      if (!slot || !slot.itemId || slot.qty <= 0) return;
+      const def = getItemDef(slot.itemId);
+      if (!def || def.sellPrice <= 0 || def.category === "tool") {
+        this.sendToast(client, "Can't sell that item.", "error");
+        return;
+      }
+      const qty = Math.max(1, Math.min(slot.qty, Math.floor(msg.qty || slot.qty)));
+      const mult = msg.bonusFish && def.category === "fish" ? 1.1 : 1.0;
+      const earned = Math.round(def.sellPrice * qty * mult);
+      consumeFromSlot(p.inventory, msg.slotIndex, qty);
+      this.state.gold += earned;
+      this.sendToast(client, `Sold ${qty}× ${def.name} for +${earned}g!`, "good");
+    });
+
+    this.onMessage("upgrade_tool", (client) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      const nextTier = p.toolTier + 1;
+      const up = TOOL_UPGRADES.find((u) => u.tier === nextTier);
+      if (!up) {
+        this.sendToast(client, "Your tools are already Gold tier!", "info");
+        return;
+      }
+      if (this.state.gold < up.goldCost) {
+        this.sendToast(client, `Need ${up.goldCost}g to upgrade.`, "error");
+        return;
+      }
+      if (countItem(p.inventory, up.oreItemId) < up.oreQty) {
+        const oreName = getItemDef(up.oreItemId)?.name || up.oreItemId;
+        this.sendToast(client, `Need ${up.oreQty}× ${oreName}!`, "error");
+        return;
+      }
+      this.state.gold -= up.goldCost;
+      removeItem(p.inventory, up.oreItemId, up.oreQty);
+      p.toolTier = nextTier;
+      this.sendToast(client, `Upgraded to ${up.name}! (${up.areaLabel})`, "good");
+      this.broadcastChat({
+        id: nextObjId("sys"),
+        sender: "System",
+        text: `${p.name} upgraded to ${up.name}!`,
+        system: true,
+        ts: Date.now(),
+      });
+    });
+
+    this.onMessage("buy_animal", (client, msg: { kind: "chicken" | "cow" | "sheep" }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      const def = ANIMALS_CATALOG[msg.kind];
+      if (!def) return;
+      if (this.state.gold < def.cost) {
+        this.sendToast(client, `Need ${def.cost}g to buy a ${def.name}.`, "error");
+        return;
+      }
+      let housingCount = 0;
+      this.state.animals.forEach((a) => {
+        if (ANIMALS_CATALOG[a.kind as "chicken" | "cow" | "sheep"]?.housing === def.housing) {
+          housingCount++;
+        }
+      });
+      if (housingCount >= 6) {
+        this.sendToast(client, `Your ${def.housing} is full (max 6 animals)!`, "error");
+        return;
+      }
+      this.state.gold -= def.cost;
+      const names = ANIMAL_NAMES[msg.kind];
+      const ani = new AnimalState();
+      ani.id = nextObjId("ani");
+      ani.kind = msg.kind;
+      ani.name = names[Math.floor(Math.random() * names.length)];
+      ani.variant = 1 + Math.floor(Math.random() * (msg.kind === "chicken" ? 12 : 8));
+      ani.x = (27 + Math.floor(Math.random() * 7)) * TILE_SIZE + 8;
+      ani.y = (16 + Math.floor(Math.random() * 2)) * TILE_SIZE + 8;
+      ani.facing = "left";
+      ani.anim = "idle";
+      ani.fedToday = true;
+      this.state.animals.set(ani.id, ani);
+      this.sendToast(client, `${ani.name} the ${def.name} moved into your pasture!`, "good");
+      this.broadcastChat({
+        id: nextObjId("sys"),
+        sender: "System",
+        text: `${p.name} adopted ${ani.name} the ${def.name}!`,
+        system: true,
+        ts: Date.now(),
+      });
+    });
+
+    this.onMessage("fish_cast", (client, msg: { tx: number; ty: number }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || this.summaryPaused) return;
+      const zone = p.zone as ZoneId;
+      const tx = Math.floor(msg.tx);
+      const ty = Math.floor(msg.ty);
+      if (!isWaterTile(zone, tx, ty) && !hasAdjacentWater(zone, Math.floor(p.x / TILE_SIZE), Math.floor(p.y / TILE_SIZE))) {
+        this.sendToast(client, "Face water to cast your fishing rod!", "error");
+        return;
+      }
+      if (p.energy < ENERGY_COSTS.fish) {
+        this.sendToast(client, "Too tired to fish! Eat food or sleep.", "error");
+        return;
+      }
+      p.energy = Math.max(0, p.energy - ENERGY_COSTS.fish);
+      p.anim = "fish_cast";
+      p.actionSeq++;
+      const fish = rollFishForLocation(zone, this.state.season as Season, this.state.weather as Weather);
+      const inches = Math.round(fish.minInches + Math.random() * (fish.maxInches - fish.minInches));
+      const offer: FishingBiteOffer = {
+        fishId: fish.id,
+        name: fish.name,
+        difficulty: fish.difficulty,
+        inches,
+      };
+      this.activeFishingOffers.set(client.sessionId, offer);
+      client.send("fish_offer", offer);
+    });
+
+    this.onMessage("fish_resolve", (client, msg: { success: boolean }) => {
+      const p = this.state.players.get(client.sessionId);
+      const offer = this.activeFishingOffers.get(client.sessionId);
+      this.activeFishingOffers.delete(client.sessionId);
+      if (!p) return;
+      p.anim = msg.success ? "fish_reel" : "idle";
+      p.actionSeq++;
+      if (!msg.success || !offer) return;
+      const fish = FISH_BY_ID[offer.fishId];
+      if (!fish) return;
+      const leftover = addItem(p.inventory, fish.id, 1);
+      if (leftover > 0) {
+        this.spawnDrop(p.zone as ZoneId, p.x, p.y, fish.id, 1);
+      }
+      this.broadcastEffect({
+        zone: p.zone as ZoneId,
+        kind: "fish_catch",
+        tx: Math.floor(p.x / TILE_SIZE),
+        ty: Math.floor(p.y / TILE_SIZE),
+        x: p.x,
+        y: p.y,
+        itemId: fish.id,
+        qty: 1,
+        text: `${fish.name} (${offer.inches}")`,
+        playerId: p.sessionId,
+      });
+    });
+
+    this.onMessage("bed_toggle", (client) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || this.summaryPaused) return;
+      if (p.zone !== "farmhouse") {
+        this.sendToast(client, "Go inside your farmhouse to sleep in a bed!", "info");
+        return;
+      }
+      p.inBed = !p.inBed;
+      p.anim = p.inBed ? "sleep" : "idle";
+      this.updatePlayerCounts();
+      this.checkAllSleeping();
+    });
+
+    this.onMessage("day_summary_ready", (client) => {
+      if (!this.summaryPaused) return;
+      this.summaryReadyClients.add(client.sessionId);
+      if (this.summaryReadyClients.size >= this.state.players.size) {
+        this.finishDayTransition();
+      }
+    });
+
+    this.onMessage("chat", (client, msg: { text: string }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      const text = String(msg.text || "").trim().slice(0, 140);
+      if (!text) return;
+      this.broadcastChat({
+        id: nextObjId("chat"),
+        sender: p.name,
+        text,
+        ts: Date.now(),
+      });
+    });
+
+    this.onMessage("emote", (client, msg: { emote: string }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      p.emote = String(msg.emote || "").slice(0, 12);
+      p.emoteSeq++;
+    });
+
+    this.onMessage("export_save", (client) => {
+      const data = serializeFarm(this.state, this.shippingBin, this.playerProfiles);
+      client.send("save_export", data);
+    });
+
+    this.onMessage("import_save", (client, data: FarmSaveData) => {
+      if (!data || data.version !== 1 || !Array.isArray(data.tilledTiles)) {
+        this.sendToast(client, "Invalid farm save file!", "error");
+        return;
+      }
+      const code = this.state.roomCode;
+      hydrateFarmState(this.state, data, this.shippingBin, this.playerProfiles);
+      this.state.roomCode = code;
+      saveFarmToDisk(this.state, this.shippingBin, this.playerProfiles);
+      this.broadcastChat({
+        id: nextObjId("sys"),
+        sender: "System",
+        text: "Farm save restored from backup!",
+        system: true,
+        ts: Date.now(),
+      });
+    });
+  }
+
+  // ==================== TOOL & ITEM ACTIONS ====================
+
+  private getTierTargetTiles(tx: number, ty: number, facing: Facing, tier: number): Array<{ tx: number; ty: number }> {
+    if (tier <= 0) return [{ tx, ty }];
+    const dx = facing === "right" ? 1 : facing === "left" ? -1 : 0;
+    const dy = facing === "down" ? 1 : facing === "up" ? -1 : 0;
+    if (tier === 1) {
+      return [{ tx, ty }, { tx: tx + dx, ty: ty + dy }];
+    }
+    if (tier === 2) {
+      return [{ tx, ty }, { tx: tx + dx, ty: ty + dy }, { tx: tx + dx * 2, ty: ty + dy * 2 }];
+    }
+    // Tier 3 (Gold): 3x3!
+    const out: Array<{ tx: number; ty: number }> = [];
+    for (let oy = -1; oy <= 1; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        out.push({ tx: tx + ox, ty: ty + oy });
+      }
+    }
+    return out;
+  }
+
+  private findWorldObjectAt(zone: ZoneId, tx: number, ty: number): WorldObjectState | undefined {
+    let found: WorldObjectState | undefined;
+    this.state.worldObjects.forEach((o) => {
+      if (o.zone === zone && o.tx === tx && o.ty === ty) found = o;
+    });
+    return found;
+  }
+
+  private handleUseHeldItem(client: Client, p: PlayerState, tx: number, ty: number): void {
+    const zone = p.zone as ZoneId;
+    const ptx = Math.floor(p.x / TILE_SIZE);
+    const pty = Math.floor(p.y / TILE_SIZE);
+    if (Math.hypot(tx - ptx, ty - pty) > 2.6) return;
+
+    const slot = p.inventory[p.selectedSlot];
+    if (!slot || !slot.itemId || slot.qty <= 0) {
+      // Bare hands: try harvest/forage/interact
+      this.handleInteract(client, p, tx, ty);
+      return;
+    }
+
+    const def = getItemDef(slot.itemId);
+    if (!def) return;
+
+    // 1. TOOLS
+    if (def.category === "tool" && def.toolKind) {
+      if (def.toolKind === "hoe") {
+        if (p.energy < ENERGY_COSTS.hoe) {
+          this.sendToast(client, "Out of energy! Eat food or sleep.", "error");
+          return;
+        }
+        p.anim = "hoe";
+        p.actionSeq++;
+        const targets = this.getTierTargetTiles(tx, ty, p.facing as Facing, p.toolTier);
+        let didTill = false;
+        for (const t of targets) {
+          if (!isFarmableTile(zone, t.tx, t.ty)) continue;
+          const key = tileKey(t.tx, t.ty);
+          if (this.state.tilledTiles.has(key)) continue;
+          if (this.findWorldObjectAt(zone, t.tx, t.ty)) continue;
+          const tile = new TileFarmState();
+          tile.tx = t.tx;
+          tile.ty = t.ty;
+          tile.watered = this.state.weather === "rain";
+          this.state.tilledTiles.set(key, tile);
+          this.broadcastEffect({ zone, kind: "till", tx: t.tx, ty: t.ty });
+          didTill = true;
+        }
+        if (didTill) p.energy = Math.max(0, p.energy - ENERGY_COSTS.hoe);
+        return;
+      }
+
+      if (def.toolKind === "watering_can") {
+        p.anim = "water";
+        p.actionSeq++;
+        // Refill if clicking water or next to well
+        const nearWell = zone === "farm" && Math.hypot(tx - 18, ty - 7) <= 1.8;
+        if (isWaterTile(zone, tx, ty) || nearWell) {
+          p.waterCharges = MAX_WATER_CAN;
+          this.broadcastEffect({ zone, kind: "water", tx, ty, text: "Refilled!" });
+          return;
+        }
+        if (p.waterCharges <= 0) {
+          this.sendToast(client, "Watering can empty! Refill at the pond or well.", "error");
+          return;
+        }
+        if (p.energy < ENERGY_COSTS.water) {
+          this.sendToast(client, "Out of energy!", "error");
+          return;
+        }
+        const targets = this.getTierTargetTiles(tx, ty, p.facing as Facing, p.toolTier);
+        let didWater = false;
+        for (const t of targets) {
+          const tile = this.state.tilledTiles.get(tileKey(t.tx, t.ty));
+          if (zone === "farm" && tile && !tile.watered) {
+            tile.watered = true;
+            this.broadcastEffect({ zone, kind: "water", tx: t.tx, ty: t.ty });
+            didWater = true;
+          }
+        }
+        if (didWater) {
+          p.waterCharges = Math.max(0, p.waterCharges - 1);
+          p.energy = Math.max(0, p.energy - ENERGY_COSTS.water);
+        }
+        return;
+      }
+
+      if (def.toolKind === "axe") {
+        if (p.energy < ENERGY_COSTS.axe) {
+          this.sendToast(client, "Out of energy!", "error");
+          return;
+        }
+        p.anim = "axe";
+        p.actionSeq++;
+        const obj = this.findWorldObjectAt(zone, tx, ty);
+        if (!obj) return;
+        const dmg = p.toolTier === 0 ? 1 : p.toolTier === 1 ? 2 : p.toolTier === 2 ? 2 : 3;
+
+        if (obj.kind.startsWith("tree_")) {
+          obj.hp -= dmg;
+          p.energy = Math.max(0, p.energy - ENERGY_COSTS.axe);
+          if (obj.hp <= 0) {
+            const species = obj.kind.replace("tree_", "");
+            obj.kind = `stump_${species}`;
+            obj.hp = 3;
+            obj.maxHp = 3;
+            this.broadcastEffect({ zone, kind: "tree_fall", tx, ty, variant: species });
+            this.spawnDrop(zone, tx * TILE_SIZE + 8, ty * TILE_SIZE + 8, "wood", 6 + p.toolTier);
+            if (Math.random() < 0.6) {
+              this.spawnDrop(zone, tx * TILE_SIZE + 14, ty * TILE_SIZE + 10, "fiber", 2);
+            }
+          } else {
+            this.broadcastEffect({ zone, kind: "chop_hit", tx, ty, variant: obj.kind });
+          }
+        } else if (obj.kind.startsWith("stump_")) {
+          obj.hp -= dmg;
+          p.energy = Math.max(0, p.energy - ENERGY_COSTS.axe);
+          this.broadcastEffect({ zone, kind: "chop_hit", tx, ty, variant: obj.kind });
+          if (obj.hp <= 0) {
+            this.state.worldObjects.delete(obj.id);
+            this.spawnDrop(zone, tx * TILE_SIZE + 8, ty * TILE_SIZE + 8, "wood", 3);
+          }
+        } else if (
+          obj.kind === "wood_fence" ||
+          obj.kind === "scarecrow" ||
+          obj.kind === "campfire" ||
+          obj.kind === "lantern_post"
+        ) {
+          this.state.worldObjects.delete(obj.id);
+          this.spawnDrop(zone, tx * TILE_SIZE + 8, ty * TILE_SIZE + 8, obj.kind, 1);
+          this.broadcastEffect({ zone, kind: "chop_hit", tx, ty });
+        }
+        return;
+      }
+
+      if (def.toolKind === "pickaxe") {
+        if (p.energy < ENERGY_COSTS.pickaxe) {
+          this.sendToast(client, "Out of energy!", "error");
+          return;
+        }
+        p.anim = "pickaxe";
+        p.actionSeq++;
+        const obj = this.findWorldObjectAt(zone, tx, ty);
+        const dmg = p.toolTier === 0 ? 1 : p.toolTier === 1 ? 2 : p.toolTier === 2 ? 2 : 3;
+
+        if (obj && obj.kind.includes("rock")) {
+          obj.hp -= dmg;
+          p.energy = Math.max(0, p.energy - ENERGY_COSTS.pickaxe);
+          if (obj.hp <= 0) {
+            const k = obj.kind;
+            this.state.worldObjects.delete(obj.id);
+            this.broadcastEffect({ zone, kind: "rock_break", tx, ty, variant: k });
+            this.spawnDrop(zone, tx * TILE_SIZE + 8, ty * TILE_SIZE + 8, "stone", 2 + Math.floor(Math.random() * 2));
+            if (k === "copper_rock") {
+              this.spawnDrop(zone, tx * TILE_SIZE + 12, ty * TILE_SIZE + 8, "copper_ore", 2 + (p.toolTier >= 2 ? 1 : 0));
+            } else if (k === "iron_rock") {
+              this.spawnDrop(zone, tx * TILE_SIZE + 12, ty * TILE_SIZE + 8, "iron_ore", 2 + (p.toolTier >= 2 ? 1 : 0));
+            } else if (k === "gold_rock") {
+              this.spawnDrop(zone, tx * TILE_SIZE + 12, ty * TILE_SIZE + 8, "gold_ore", 2);
+            }
+          } else {
+            this.broadcastEffect({ zone, kind: "mine_hit", tx, ty });
+          }
+          return;
+        }
+
+        // Pickaxe also picks up crafted placeables (except non-empty chests)
+        if (
+          obj &&
+          (obj.kind === "stone_path" ||
+            obj.kind === "basic_sprinkler" ||
+            obj.kind === "quality_sprinkler" ||
+            obj.kind === "wood_fence" ||
+            obj.kind === "scarecrow" ||
+            obj.kind === "campfire" ||
+            obj.kind === "lantern_post" ||
+            obj.kind === "chest")
+        ) {
+          if (obj.kind === "chest") {
+            const c = this.state.chests.get(obj.chestId);
+            const hasItems = c && Array.from(c.slots).some((s) => s.itemId && s.qty > 0);
+            if (hasItems) {
+              this.sendToast(client, "Empty the chest before picking it up!", "error");
+              return;
+            }
+            if (c) this.state.chests.delete(obj.chestId);
+          }
+          this.state.worldObjects.delete(obj.id);
+          this.spawnDrop(zone, tx * TILE_SIZE + 8, ty * TILE_SIZE + 8, obj.kind, 1);
+          this.broadcastEffect({ zone, kind: "mine_hit", tx, ty });
+          return;
+        }
+
+        // Untill empty farmland
+        if (zone === "farm") {
+          const tile = this.state.tilledTiles.get(tileKey(tx, ty));
+          if (tile && !tile.cropId) {
+            this.state.tilledTiles.delete(tileKey(tx, ty));
+            this.broadcastEffect({ zone, kind: "till", tx, ty });
+          }
+        }
+        return;
+      }
+
+      if (def.toolKind === "fishing_rod") {
+        // Trigger cast from client controller too — handled via fish_cast
+        return;
+      }
+    }
+
+    // 2. SEEDS -> Plant on tilled farmland
+    if (def.category === "seed" && def.cropId) {
+      if (zone !== "farm") {
+        this.sendToast(client, "Plant seeds on tilled soil at your farm!", "info");
+        return;
+      }
+      const crop = CROPS_BY_ID[def.cropId];
+      if (!crop) return;
+      if (!crop.seasons.includes(this.state.season as Season)) {
+        this.sendToast(client, `${crop.name} only grows in ${crop.seasons.join("/")}.`, "error");
+        return;
+      }
+      const tile = this.state.tilledTiles.get(tileKey(tx, ty));
+      if (!tile) {
+        this.sendToast(client, "Till the grass with your Hoe first!", "info");
+        return;
+      }
+      if (tile.cropId) {
+        this.sendToast(client, "Something is already planted here.", "info");
+        return;
+      }
+      if (consumeFromSlot(p.inventory, p.selectedSlot, 1)) {
+        tile.cropId = crop.id;
+        tile.stage = 0;
+        tile.daysGrown = 0;
+        tile.regrowing = false;
+        this.broadcastEffect({ zone, kind: "plant", tx, ty, itemId: crop.seedId });
+      }
+      return;
+    }
+
+    // 3. PLACEABLE CRAFTABLES
+    if (def.category === "placeable" && def.placeableKind) {
+      if (zone !== "farm" && !(zone === "farmhouse" && def.placeableKind === "chest")) {
+        this.sendToast(client, "You can only place crafted items on your farm!", "info");
+        return;
+      }
+      if (!isInBounds(zone, tx, ty) || isStaticSolidTile(zone, tx, ty)) return;
+      if (this.findWorldObjectAt(zone, tx, ty)) return;
+      // Don't place solid items on crops
+      if (def.placeableKind !== "stone_path" && this.state.tilledTiles.get(tileKey(tx, ty))?.cropId) {
+        this.sendToast(client, "Can't place on top of crops!", "error");
+        return;
+      }
+
+      if (!consumeFromSlot(p.inventory, p.selectedSlot, 1)) return;
+      const obj = new WorldObjectState();
+      obj.id = nextObjId(def.placeableKind);
+      obj.zone = zone;
+      obj.kind = def.placeableKind;
+      obj.tx = tx;
+      obj.ty = ty;
+      obj.hp = 2;
+      obj.maxHp = 2;
+
+      if (def.placeableKind === "chest") {
+        const chestId = nextObjId("chest");
+        const chest = new ChestState();
+        chest.id = chestId;
+        chest.zone = zone;
+        chest.tx = tx;
+        chest.ty = ty;
+        chest.slots = createEmptySlots(CHEST_SIZE);
+        this.state.chests.set(chestId, chest);
+        obj.chestId = chestId;
+      }
+
+      this.state.worldObjects.set(obj.id, obj);
+      this.broadcastEffect({ zone, kind: "place", tx, ty, itemId: def.id });
+      return;
+    }
+
+    // 4. EDIBLE ITEMS -> Eat to restore energy (when not clicking interactable)
+    if (def.edibleEnergy && def.edibleEnergy > 0 && p.energy < p.maxEnergy) {
+      // Check if clicking ripe crop first so players don't accidentally eat when harvesting
+      const tile = zone === "farm" ? this.state.tilledTiles.get(tileKey(tx, ty)) : undefined;
+      if (tile && tile.cropId && tile.stage >= 3) {
+        this.harvestCrop(p, tile);
+        return;
+      }
+      if (consumeFromSlot(p.inventory, p.selectedSlot, 1)) {
+        p.energy = Math.min(p.maxEnergy, p.energy + def.edibleEnergy);
+        this.broadcastEffect({
+          zone,
+          kind: "eat",
+          tx: ptx,
+          ty: pty,
+          x: p.x,
+          y: p.y,
+          text: `+${def.edibleEnergy} Energy`,
+        });
+      }
+      return;
+    }
+
+    // Fallback: interact
+    this.handleInteract(client, p, tx, ty);
+  }
+
+  private handleInteract(client: Client, p: PlayerState, tx: number, ty: number): void {
+    const zone = p.zone as ZoneId;
+    const ptx = Math.floor(p.x / TILE_SIZE);
+    const pty = Math.floor(p.y / TILE_SIZE);
+
+    // 1. Check Shipping Bin on farm
+    if (zone === "farm" && Math.hypot(ptx - 15, pty - 9) <= 2.3 && Math.hypot(tx - 15, ty - 9) <= 1.8) {
+      const slot = p.inventory[p.selectedSlot];
+      if (!slot || !slot.itemId || slot.qty <= 0) {
+        this.sendToast(client, `Shipping Bin (${this.state.shippingCount} items queued for tonight). Hold an item & press F to ship!`, "info");
+        return;
+      }
+      const def = getItemDef(slot.itemId);
+      if (!def || def.sellPrice <= 0 || def.category === "tool") {
+        this.sendToast(client, "You can't ship tools or unsellable items.", "error");
+        return;
+      }
+      const itemId = slot.itemId;
+      const qty = slot.qty;
+      consumeFromSlot(p.inventory, p.selectedSlot, qty);
+      this.shippingBin.set(itemId, (this.shippingBin.get(itemId) || 0) + qty);
+      this.state.shippingCount += qty;
+      this.broadcastEffect({
+        zone: "farm",
+        kind: "ship",
+        tx: 15,
+        ty: 9,
+        itemId,
+        qty,
+        text: `Shipped ${qty}× ${def.name}`,
+      });
+      return;
+    }
+
+    // 2. Check Animal Feed Trough on farm
+    if (zone === "farm" && Math.hypot(tx - 27, ty - 15) <= 1.8 && Math.hypot(ptx - 27, pty - 15) <= 2.5) {
+      if (removeItem(p.inventory, "hay", 1)) {
+        this.state.hayStock += 1;
+        this.state.animals.forEach((a) => {
+          a.fedToday = true;
+        });
+        this.sendToast(client, `Added Hay to trough! (Stock: ${this.state.hayStock})`, "good");
+      } else {
+        this.sendToast(client, `Feed Trough (Hay stock: ${this.state.hayStock}). Buy Hay from Farmer Bob!`, "info");
+      }
+      return;
+    }
+
+    // 3. Check Farmhouse Beds
+    if (zone === "farmhouse") {
+      const bedSpot = MAPS.farmhouse.interactSpots.find(
+        (s) => s.kind === "bed" && Math.hypot(ptx - s.tx, pty - s.ty) <= 2.2
+      );
+      if (bedSpot && Math.hypot(tx - bedSpot.tx, ty - bedSpot.ty) <= 2.0) {
+        p.x = bedSpot.tx * TILE_SIZE + 8;
+        p.y = bedSpot.ty * TILE_SIZE + 8;
+        p.inBed = !p.inBed;
+        p.anim = p.inBed ? "sleep" : "idle";
+        this.updatePlayerCounts();
+        this.checkAllSleeping();
+        return;
+      }
+    }
+
+    // 4. Check Shared Chest at (tx, ty) or adjacent
+    const chestObj = this.findWorldObjectAt(zone, tx, ty);
+    if (chestObj && chestObj.kind === "chest" && Math.hypot(ptx - tx, pty - ty) <= 2.5) {
+      client.send("open_chest", { chestId: chestObj.chestId });
+      return;
+    }
+
+    // 5. Check Forageables at (tx, ty)
+    if (chestObj && chestObj.kind === "forage" && Math.hypot(ptx - tx, pty - ty) <= 2.5) {
+      const leftover = addItem(p.inventory, chestObj.itemId, 1);
+      if (leftover === 0) {
+        this.state.worldObjects.delete(chestObj.id);
+        this.broadcastEffect({
+          zone,
+          kind: "harvest",
+          tx,
+          ty,
+          itemId: chestObj.itemId,
+          qty: 1,
+          playerId: p.sessionId,
+        });
+      } else {
+        this.sendToast(client, "Inventory full!", "error");
+      }
+      return;
+    }
+
+    // 6. Check Ripe Crop at (tx, ty)
+    if (zone === "farm" && Math.hypot(ptx - tx, pty - ty) <= 2.5) {
+      const tile = this.state.tilledTiles.get(tileKey(tx, ty));
+      if (tile && tile.cropId && tile.stage >= 3) {
+        this.harvestCrop(p, tile);
+        return;
+      }
+    }
+
+    // 7. Check Farm Animals (pet & collect produce!)
+    if (zone === "farm") {
+      let nearestAni: AnimalState | null = null;
+      let bestDist = 34;
+      const wx = tx * TILE_SIZE + 8;
+      const wy = ty * TILE_SIZE + 8;
+      this.state.animals.forEach((a) => {
+        const dPlayer = Math.hypot(a.x - p.x, a.y - p.y);
+        const dClick = Math.hypot(a.x - wx, a.y - wy);
+        if (dPlayer <= 38 && dClick < bestDist) {
+          bestDist = dClick;
+          nearestAni = a;
+        }
+      });
+      if (nearestAni) {
+        const ani: AnimalState = nearestAni;
+        const def = ANIMALS_CATALOG[ani.kind as "chicken" | "cow" | "sheep"];
+        if (ani.hasProduce && def) {
+          const leftover = addItem(p.inventory, def.produceItemId, 1);
+          if (leftover === 0) {
+            ani.hasProduce = false;
+            this.broadcastEffect({
+              zone: "farm",
+              kind: "harvest",
+              tx: Math.floor(ani.x / TILE_SIZE),
+              ty: Math.floor(ani.y / TILE_SIZE),
+              x: ani.x,
+              y: ani.y,
+              itemId: def.produceItemId,
+              qty: 1,
+              text: `+1 ${def.produceName}`,
+              playerId: p.sessionId,
+            });
+          } else {
+            this.sendToast(client, "Inventory full!", "error");
+          }
+        }
+        if (!ani.pettedToday) {
+          ani.pettedToday = true;
+          ani.friendship = Math.min(100, ani.friendship + 5);
+          this.broadcastEffect({
+            zone: "farm",
+            kind: "pet",
+            tx: Math.floor(ani.x / TILE_SIZE),
+            ty: Math.floor(ani.y / TILE_SIZE),
+            x: ani.x,
+            y: ani.y,
+            text: `❤️ ${ani.name}`,
+          });
+        } else {
+          this.sendToast(client, `${ani.name} looks happy! (Friendship ${ani.friendship}/100)`, "info");
+        }
+        return;
+      }
+    }
+
+    // 8. Check Town / Beach NPCs
+    const map = MAPS[zone];
+    const npc = map.npcs.find((n) => Math.hypot(n.tx - ptx, n.ty - pty) <= 2.8);
+    if (npc) {
+      client.send("open_shop", { npcId: npc.id, role: npc.role, name: npc.name, greeting: npc.greeting });
+    }
+  }
+
+  private harvestCrop(p: PlayerState, tile: TileFarmState): void {
+    const crop = CROPS_BY_ID[tile.cropId];
+    if (!crop) return;
+    let qty = 1;
+    if (crop.bonusDropChance && Math.random() < crop.bonusDropChance) qty = 2;
+
+    const leftover = addItem(p.inventory, crop.harvestItemId, qty);
+    if (leftover > 0) {
+      this.spawnDrop("farm", tile.tx * TILE_SIZE + 8, tile.ty * TILE_SIZE + 8, crop.harvestItemId, leftover);
+    }
+
+    this.broadcastEffect({
+      zone: "farm",
+      kind: "harvest",
+      tx: tile.tx,
+      ty: tile.ty,
+      itemId: crop.harvestItemId,
+      qty,
+      playerId: p.sessionId,
+    });
+
+    if (crop.regrowDays) {
+      tile.regrowing = true;
+      tile.stage = 2;
+      tile.daysGrown = Math.max(0, crop.daysToGrow - crop.regrowDays);
+    } else {
+      tile.cropId = "";
+      tile.stage = 0;
+      tile.daysGrown = 0;
+      tile.regrowing = false;
+    }
+  }
+
+  private spawnDrop(zone: ZoneId, x: number, y: number, itemId: string, qty: number): void {
+    const drop = new DroppedItemState();
+    drop.id = nextObjId("drop");
+    drop.zone = zone;
+    drop.x = x + (Math.random() - 0.5) * 14;
+    drop.y = y + (Math.random() - 0.5) * 14;
+    drop.itemId = itemId;
+    drop.qty = qty;
+    drop.spawnedAt = Date.now();
+    this.state.droppedItems.set(drop.id, drop);
+  }
+
+  // ==================== OVERNIGHT & DAY TRANSITION ====================
+
+  private checkAllSleeping(): void {
+    if (this.summaryPaused || this.state.players.size === 0) return;
+    let allInBed = true;
+    this.state.players.forEach((p) => {
+      if (!p.inBed) allInBed = false;
+    });
+    if (allInBed) {
+      this.advanceToNextDay(false);
+    }
+  }
+
+  private rollNextWeather(season: Season): Weather {
+    const r = Math.random();
+    if (season === "winter") return r < 0.48 ? "snow" : "sunny";
+    if (season === "spring") return r < 0.28 ? "rain" : r < 0.42 ? "windy" : "sunny";
+    if (season === "autumn") return r < 0.25 ? "rain" : r < 0.55 ? "windy" : "sunny";
+    // summer
+    return r < 0.18 ? "rain" : "sunny";
+  }
+
+  private advanceToNextDay(passedOut: boolean): void {
+    if (this.summaryPaused) return;
+    this.summaryPaused = true;
+    this.summaryReadyClients.clear();
+
+    const completedDay = this.state.day;
+    const completedSeason = this.state.season as Season;
+    const completedYear = this.state.year;
+
+    // 1. Tally Shipping Bin
+    const lines: DaySummaryLine[] = [];
+    let totalEarned = 0;
+    this.shippingBin.forEach((qty, itemId) => {
+      const def = getItemDef(itemId);
+      if (!def || qty <= 0) return;
+      const lineTotal = def.sellPrice * qty;
+      totalEarned += lineTotal;
+      lines.push({
+        itemId,
+        name: def.name,
+        qty,
+        unitPrice: def.sellPrice,
+        totalGold: lineTotal,
+      });
+    });
+    this.shippingBin.clear();
+    this.state.shippingCount = 0;
+    this.state.gold += totalEarned;
+
+    // 2. Advance Calendar & Weather
+    let nextDay = completedDay + 1;
+    let nextSeasonIdx = SEASONS.indexOf(completedSeason);
+    let nextYear = completedYear;
+    if (nextDay > DAYS_PER_SEASON) {
+      nextDay = 1;
+      nextSeasonIdx = (nextSeasonIdx + 1) % SEASONS.length;
+      if (nextSeasonIdx === 0) nextYear += 1;
+    }
+    const nextSeason = SEASONS[nextSeasonIdx];
+    const nextWeather = this.rollNextWeather(nextSeason);
+
+    this.state.day = nextDay;
+    this.state.season = nextSeason;
+    this.state.year = nextYear;
+    this.state.weather = nextWeather;
+    this.state.minutesOfDay = DAY_START_MIN;
+    this.timeAccumMs = 0;
+
+    // 3. Overnight Crop Growth & Season Wither
+    const toDeleteTiles: string[] = [];
+    this.state.tilledTiles.forEach((tile, key) => {
+      if (tile.cropId) {
+        const crop = CROPS_BY_ID[tile.cropId];
+        if (!crop || !crop.seasons.includes(nextSeason)) {
+          // Out-of-season crops wither cleanly
+          tile.cropId = "";
+          tile.stage = 0;
+          tile.daysGrown = 0;
+          tile.regrowing = false;
+        } else if (tile.watered) {
+          tile.daysGrown += 1;
+          const progress = Math.min(1, tile.daysGrown / crop.daysToGrow);
+          tile.stage = progress >= 1 ? 3 : Math.min(2, Math.floor(progress * 3));
+        }
+      } else if (Math.random() < 0.08) {
+        // Empty unused soil occasionally returns to grass
+        toDeleteTiles.push(key);
+      }
+      // Morning hydration: rain waters everything!
+      tile.watered = nextWeather === "rain";
+    });
+    for (const k of toDeleteTiles) {
+      this.state.tilledTiles.delete(k);
+    }
+
+    // 4. Sprinklers auto-water surrounding tilled tiles!
+    this.state.worldObjects.forEach((o) => {
+      if (o.zone !== "farm") return;
+      if (o.kind === "basic_sprinkler") {
+        const offsets = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+        for (const [dx, dy] of offsets) {
+          const t = this.state.tilledTiles.get(tileKey(o.tx + dx, o.ty + dy));
+          if (t) t.watered = true;
+        }
+      } else if (o.kind === "quality_sprinkler") {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const t = this.state.tilledTiles.get(tileKey(o.tx + dx, o.ty + dy));
+            if (t) t.watered = true;
+          }
+        }
+      }
+    });
+
+    // 5. Animals produce & reset daily flags
+    const canGrazeOutside = nextSeason !== "winter" && nextWeather !== "rain";
+    this.state.animals.forEach((ani) => {
+      if (ani.fedToday) {
+        ani.hasProduce = true;
+      }
+      ani.pettedToday = false;
+      if (canGrazeOutside) {
+        ani.fedToday = true;
+      } else if (this.state.hayStock > 0) {
+        this.state.hayStock -= 1;
+        ani.fedToday = true;
+      } else {
+        ani.fedToday = false;
+      }
+    });
+
+    // 6. Respawn daily forageables, rocks, and saplings; clear stale drops
+    this.state.droppedItems.clear();
+    spawnDailyForageables(this.state, false);
+
+    // 7. Reset players into farmhouse at 06:00 with restored energy
+    let idx = 0;
+    this.state.players.forEach((p) => {
+      p.zone = "farmhouse";
+      p.x = (6 + (idx % 4)) * TILE_SIZE + 8;
+      p.y = 9 * TILE_SIZE + 8;
+      p.facing = "down";
+      p.anim = "idle";
+      p.inBed = false;
+      p.energy = passedOut ? Math.round(p.maxEnergy * 0.65) : p.maxEnergy;
+      idx++;
+    });
+    this.updatePlayerCounts();
+
+    // 8. Persist save to disk immediately!
+    saveFarmToDisk(this.state, this.shippingBin, this.playerProfiles);
+
+    const payload: DaySummaryPayload = {
+      completedDay,
+      completedSeason,
+      completedYear,
+      nextDay,
+      nextSeason,
+      nextYear,
+      nextWeather,
+      passedOut,
+      lines,
+      totalEarned,
+      newTreasuryGold: this.state.gold,
+    };
+
+    this.broadcast("day_summary", payload);
+
+    // Auto-continue after 15s even if someone stepped away
+    if (this.summaryTimeout) clearTimeout(this.summaryTimeout);
+    this.summaryTimeout = setTimeout(() => this.finishDayTransition(), 15_000);
+  }
+
+  private finishDayTransition(): void {
+    if (!this.summaryPaused) return;
+    if (this.summaryTimeout) {
+      clearTimeout(this.summaryTimeout);
+      this.summaryTimeout = null;
+    }
+    this.summaryPaused = false;
+    this.summaryReadyClients.clear();
+    this.broadcast("day_started", {
+      day: this.state.day,
+      season: this.state.season,
+      year: this.state.year,
+      weather: this.state.weather,
+    });
+  }
+}

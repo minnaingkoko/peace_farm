@@ -1,0 +1,359 @@
+import {
+  DEFAULT_APPEARANCE,
+  HAIR_COLORS,
+  HAIR_STYLES,
+  PANTS_COLORS,
+  SHIRT_COLORS,
+  SHIRT_STYLES,
+  SHOE_COLORS,
+  type Appearance,
+} from "@farm/shared";
+import { getAppearanceLayerPaths } from "../game/assets/playerAssetPaths.ts";
+import { loadLocalProfile, type NetworkManager } from "../net/NetworkManager.ts";
+import { audioManager } from "../audio/AudioManager.ts";
+
+export class LobbyModal {
+  private root: HTMLDivElement;
+  private previewCanvas!: HTMLCanvasElement;
+  private previewAnimTimer: number | null = null;
+  private previewFrame = 0;
+  private loadedImgs = new Map<string, HTMLImageElement>();
+
+  private appearance: Appearance;
+  private playerName: string;
+  private mode: "host" | "join" = "host";
+  private errorEl!: HTMLDivElement;
+
+  private net: NetworkManager;
+  private onJoined: () => void;
+  private onShowCredits: () => void;
+
+  constructor(
+    hudRoot: HTMLElement,
+    net: NetworkManager,
+    onJoined: () => void,
+    onShowCredits: () => void
+  ) {
+    this.net = net;
+    this.onJoined = onJoined;
+    this.onShowCredits = onShowCredits;
+
+    const saved = loadLocalProfile();
+    this.appearance = { ...DEFAULT_APPEARANCE, ...(saved?.appearance || {}) };
+    this.playerName = saved?.name || "Farmer";
+
+    // Auto-select Join tab if invited via ?farm=CODE link!
+    const urlCode = new URLSearchParams(window.location.search).get("farm")?.trim().toUpperCase() || "";
+    if (urlCode) this.mode = "join";
+
+    this.root = document.createElement("div");
+    this.root.className = "lobby-backdrop";
+    this.render(urlCode || saved?.lastRoomCode || "");
+    hudRoot.appendChild(this.root);
+
+    this.startPreviewLoop();
+  }
+
+  private render(initialCode: string): void {
+    this.root.innerHTML = `
+      <div class="lobby-logo">
+        <h1>🌱 MEADOWBROOK</h1>
+        <p>Cozy Online Co-op Farming · 2–8 Players</p>
+      </div>
+      <div class="lobby-grid">
+        <div class="pixel-panel lobby-card">
+          <h2>Your Farmer</h2>
+          <div class="preview-stage">
+            <canvas class="preview-canvas" width="64" height="64"></canvas>
+          </div>
+          <div class="field-group">
+            <label>Farmer Name</label>
+            <input class="pixel-input" id="lb-name" maxlength="18" value="${this.escapeAttr(this.playerName)}" />
+          </div>
+          <div class="custom-row">
+            <span class="lbl">Hair Style</span>
+            <div class="cycle-ctrl">
+              <button class="pixel-btn small secondary" data-cycle="hairStyle:-1">&lt;</button>
+              <span class="val" id="val-hairStyle">Style ${this.appearance.hairStyle}</span>
+              <button class="pixel-btn small secondary" data-cycle="hairStyle:1">&gt;</button>
+            </div>
+          </div>
+          <div class="custom-row">
+            <span class="lbl">Hair Color</span>
+            <div class="cycle-ctrl">
+              <button class="pixel-btn small secondary" data-cycle="hairColor:-1">&lt;</button>
+              <span class="val" id="val-hairColor">${this.appearance.hairColor}</span>
+              <button class="pixel-btn small secondary" data-cycle="hairColor:1">&gt;</button>
+            </div>
+          </div>
+          <div class="custom-row">
+            <span class="lbl">Shirt Style</span>
+            <div class="cycle-ctrl">
+              <button class="pixel-btn small secondary" data-cycle="shirtStyle:-1">&lt;</button>
+              <span class="val" id="val-shirtStyle">${this.appearance.shirtStyle}</span>
+              <button class="pixel-btn small secondary" data-cycle="shirtStyle:1">&gt;</button>
+            </div>
+          </div>
+          <div class="custom-row">
+            <span class="lbl">Shirt Color</span>
+            <div class="cycle-ctrl">
+              <button class="pixel-btn small secondary" data-cycle="shirtColor:-1">&lt;</button>
+              <span class="val" id="val-shirtColor">${this.appearance.shirtColor}</span>
+              <button class="pixel-btn small secondary" data-cycle="shirtColor:1">&gt;</button>
+            </div>
+          </div>
+          <div class="custom-row">
+            <span class="lbl">Pants</span>
+            <div class="cycle-ctrl">
+              <button class="pixel-btn small secondary" data-cycle="pantsColor:-1">&lt;</button>
+              <span class="val" id="val-pantsColor">${this.appearance.pantsColor}</span>
+              <button class="pixel-btn small secondary" data-cycle="pantsColor:1">&gt;</button>
+            </div>
+          </div>
+          <div class="custom-row">
+            <span class="lbl">Straw Hat</span>
+            <div class="cycle-ctrl">
+              <button class="pixel-btn small secondary" id="btn-toggle-hat">${this.appearance.hasHat ? "On ✓" : "Off"}</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pixel-panel lobby-card" style="display:flex;flex-direction:column;justify-content:space-between;">
+          <div>
+            <h2>Play Online Co-op</h2>
+            <div class="lobby-tabs">
+              <button class="pixel-btn ${this.mode === "host" ? "active" : "secondary"}" id="tab-host">Host Farm</button>
+              <button class="pixel-btn ${this.mode === "join" ? "active" : "secondary"}" id="tab-join">Join Farm</button>
+            </div>
+
+            <div id="pane-host" class="${this.mode === "host" ? "" : "hidden"}">
+              <div class="field-group">
+                <label>Farm Name</label>
+                <input class="pixel-input" id="lb-farm-name" maxlength="26" value="Meadowbrook Farm" />
+              </div>
+              <div class="field-group">
+                <label>Custom Room Code (optional)</label>
+                <input class="pixel-input" id="lb-host-code" maxlength="8" placeholder="Auto-generated (e.g. SUN42K)" />
+              </div>
+              <button class="pixel-btn green" id="btn-host-go" style="width:100%;margin-top:6px;">
+                🏡 Create & Host Farm
+              </button>
+              <p style="font-size:10px;color:#5c3e26;margin:10px 0 0;line-height:1.5;">
+                You'll get a 6-letter Room Code & invite link to share with friends. Farm progress saves automatically!
+              </p>
+            </div>
+
+            <div id="pane-join" class="${this.mode === "join" ? "" : "hidden"}">
+              <div class="field-group">
+                <label>Farm Room Code</label>
+                <input class="pixel-input" id="lb-join-code" maxlength="8" placeholder="e.g. SUN42K" value="${this.escapeAttr(initialCode)}" style="text-transform:uppercase;letter-spacing:2px;" />
+              </div>
+              <button class="pixel-btn green" id="btn-join-go" style="width:100%;margin-top:6px;">
+                🌾 Join Friends' Farm
+              </button>
+              <p style="font-size:10px;color:#5c3e26;margin:10px 0 0;line-height:1.5;">
+                Enter a live room code or a previously saved farm code to continue right where your group left off.
+              </p>
+            </div>
+
+            <div class="lobby-error hidden" id="lb-error"></div>
+          </div>
+
+          <div class="lobby-footer">
+            <button class="pixel-btn small secondary" id="btn-credits" style="flex:1;">📜 Credits</button>
+            <button class="pixel-btn small secondary" id="btn-mute" style="flex:1;">${audioManager.settings.muted ? "🔇 Muted" : "🔊 Music On"}</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.previewCanvas = this.root.querySelector(".preview-canvas") as HTMLCanvasElement;
+    this.errorEl = this.root.querySelector("#lb-error") as HTMLDivElement;
+
+    this.bindEvents();
+    this.drawPreview();
+  }
+
+  private bindEvents(): void {
+    const nameInput = this.root.querySelector("#lb-name") as HTMLInputElement;
+    nameInput.addEventListener("input", () => {
+      this.playerName = nameInput.value;
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>("[data-cycle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        audioManager.playSfx("ui_hover", 0.6);
+        const [field, dirStr] = btn.dataset.cycle!.split(":");
+        const dir = Number(dirStr);
+        this.cycleAppearance(field as keyof Appearance, dir);
+      });
+    });
+
+    this.root.querySelector("#btn-toggle-hat")?.addEventListener("click", (e) => {
+      audioManager.playSfx("ui_hover", 0.6);
+      this.appearance.hasHat = !this.appearance.hasHat;
+      (e.currentTarget as HTMLButtonElement).textContent = this.appearance.hasHat ? "On ✓" : "Off";
+      this.drawPreview();
+    });
+
+    const tabHost = this.root.querySelector("#tab-host") as HTMLButtonElement;
+    const tabJoin = this.root.querySelector("#tab-join") as HTMLButtonElement;
+    const paneHost = this.root.querySelector("#pane-host") as HTMLDivElement;
+    const paneJoin = this.root.querySelector("#pane-join") as HTMLDivElement;
+
+    tabHost.addEventListener("click", () => {
+      audioManager.playSfx("ui_confirm", 0.5);
+      this.mode = "host";
+      tabHost.className = "pixel-btn active";
+      tabJoin.className = "pixel-btn secondary";
+      paneHost.classList.remove("hidden");
+      paneJoin.classList.add("hidden");
+      this.setError("");
+    });
+    tabJoin.addEventListener("click", () => {
+      audioManager.playSfx("ui_confirm", 0.5);
+      this.mode = "join";
+      tabJoin.className = "pixel-btn active";
+      tabHost.className = "pixel-btn secondary";
+      paneJoin.classList.remove("hidden");
+      paneHost.classList.add("hidden");
+      this.setError("");
+    });
+
+    this.root.querySelector("#btn-host-go")?.addEventListener("click", async () => {
+      audioManager.unlock();
+      audioManager.playSfx("ui_confirm", 0.7);
+      const farmName = (this.root.querySelector("#lb-farm-name") as HTMLInputElement).value.trim() || "Meadowbrook Farm";
+      const customCode = (this.root.querySelector("#lb-host-code") as HTMLInputElement).value.trim();
+      const name = this.playerName.trim() || "Farmer";
+      this.setBusy(true);
+      try {
+        await this.net.hostFarm({ farmName, name, appearance: this.appearance, roomCode: customCode || undefined });
+        this.destroy();
+        this.onJoined();
+      } catch (err) {
+        this.setError(err instanceof Error ? err.message : "Could not connect to server.");
+        this.setBusy(false);
+      }
+    });
+
+    this.root.querySelector("#btn-join-go")?.addEventListener("click", async () => {
+      audioManager.unlock();
+      audioManager.playSfx("ui_confirm", 0.7);
+      const code = (this.root.querySelector("#lb-join-code") as HTMLInputElement).value.trim();
+      if (!code) {
+        this.setError("Please enter a 6-character Farm Room Code.");
+        return;
+      }
+      const name = this.playerName.trim() || "Farmer";
+      this.setBusy(true);
+      try {
+        await this.net.joinFarm({ roomCode: code, name, appearance: this.appearance });
+        this.destroy();
+        this.onJoined();
+      } catch (err) {
+        this.setError(err instanceof Error ? err.message : "Could not join farm.");
+        this.setBusy(false);
+      }
+    });
+
+    this.root.querySelector("#btn-credits")?.addEventListener("click", () => {
+      audioManager.playSfx("menu_open", 0.6);
+      this.onShowCredits();
+    });
+
+    this.root.querySelector("#btn-mute")?.addEventListener("click", (e) => {
+      audioManager.unlock();
+      audioManager.setSettings({ muted: !audioManager.settings.muted });
+      (e.currentTarget as HTMLButtonElement).textContent = audioManager.settings.muted ? "🔇 Muted" : "🔊 Music On";
+    });
+  }
+
+  private cycleAppearance(field: keyof Appearance, dir: number): void {
+    const step = <T>(arr: readonly T[], current: T): T => {
+      const idx = arr.indexOf(current);
+      return arr[(idx + dir + arr.length) % arr.length];
+    };
+    if (field === "hairStyle") {
+      this.appearance.hairStyle = step(HAIR_STYLES, this.appearance.hairStyle as 1);
+      (this.root.querySelector("#val-hairStyle") as HTMLElement).textContent = `Style ${this.appearance.hairStyle}`;
+    } else if (field === "hairColor") {
+      this.appearance.hairColor = step(HAIR_COLORS, this.appearance.hairColor as "Brown");
+      (this.root.querySelector("#val-hairColor") as HTMLElement).textContent = this.appearance.hairColor;
+    } else if (field === "shirtStyle") {
+      this.appearance.shirtStyle = step(SHIRT_STYLES, this.appearance.shirtStyle as "farmer");
+      (this.root.querySelector("#val-shirtStyle") as HTMLElement).textContent = this.appearance.shirtStyle;
+    } else if (field === "shirtColor") {
+      this.appearance.shirtColor = step(SHIRT_COLORS, this.appearance.shirtColor as "Blue");
+      (this.root.querySelector("#val-shirtColor") as HTMLElement).textContent = this.appearance.shirtColor;
+    } else if (field === "pantsColor") {
+      this.appearance.pantsColor = step(PANTS_COLORS, this.appearance.pantsColor as "Blue");
+      (this.root.querySelector("#val-pantsColor") as HTMLElement).textContent = this.appearance.pantsColor;
+      this.appearance.shoeColor = step(SHOE_COLORS, this.appearance.shoeColor as "Brown");
+    }
+    this.drawPreview();
+  }
+
+  private setBusy(busy: boolean): void {
+    this.root.querySelectorAll<HTMLButtonElement>("#btn-host-go, #btn-join-go").forEach((b) => {
+      b.disabled = busy;
+    });
+    if (busy) this.setError("");
+  }
+
+  private setError(msg: string): void {
+    if (!msg) {
+      this.errorEl.classList.add("hidden");
+      this.errorEl.textContent = "";
+    } else {
+      this.errorEl.classList.remove("hidden");
+      this.errorEl.textContent = msg;
+    }
+  }
+
+  private startPreviewLoop(): void {
+    this.previewAnimTimer = window.setInterval(() => {
+      this.previewFrame = (this.previewFrame + 1) % 6;
+      this.drawPreview();
+    }, 170);
+  }
+
+  private loadImageCached(src: string): HTMLImageElement | null {
+    const cached = this.loadedImgs.get(src);
+    if (cached && cached.complete && cached.naturalWidth > 0) return cached;
+    if (!cached) {
+      const img = new Image();
+      img.src = src;
+      img.onload = () => this.drawPreview();
+      this.loadedImgs.set(src, img);
+    }
+    return null;
+  }
+
+  private drawPreview(): void {
+    const ctx = this.previewCanvas?.getContext("2d");
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, 64, 64);
+
+    // Draw row 3 (Walk Down, 6 frames) at 2x scale inside 64x64 canvas
+    const sx = this.previewFrame * 64;
+    const sy = 3 * 64;
+    const paths = getAppearanceLayerPaths(this.appearance);
+    for (const p of paths) {
+      const img = this.loadImageCached(p);
+      if (img) {
+        ctx.drawImage(img, sx, sy, 64, 64, -32, -26, 128, 128);
+      }
+    }
+  }
+
+  private escapeAttr(s: string): string {
+    return s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  }
+
+  public destroy(): void {
+    if (this.previewAnimTimer !== null) clearInterval(this.previewAnimTimer);
+    this.root.remove();
+  }
+}

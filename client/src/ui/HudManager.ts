@@ -1,0 +1,1038 @@
+import {
+  ANIMALS_CATALOG,
+  CRAFTING_RECIPES,
+  EMOTES,
+  formatTime,
+  getGeneralStoreStock,
+  getItemDef,
+  MAPS,
+  MAX_WATER_CAN,
+  TOOL_UPGRADES,
+  type ChatBroadcast,
+  type DaySummaryPayload,
+  type Season,
+  type ZoneId,
+} from "@farm/shared";
+import type { NetworkManager } from "../net/NetworkManager.ts";
+import { audioManager } from "../audio/AudioManager.ts";
+import { renderItemIconHtml } from "./itemIcon.ts";
+
+type ActiveModal =
+  | { type: "none" }
+  | { type: "inventory"; tab: "bag" | "craft" }
+  | { type: "shop"; role: string; name: string; greeting: string; tab: "buy" | "sell" | "upgrades" }
+  | { type: "chest"; chestId: string }
+  | { type: "day_summary"; payload: DaySummaryPayload }
+  | { type: "settings"; tab: "audio" | "controls" | "save" | "credits" };
+
+const WEATHER_ICON: Record<string, string> = {
+  sunny: "☀️",
+  rain: "🌧️",
+  windy: "🍃",
+  snow: "❄️",
+};
+
+const SEASON_ICON: Record<string, string> = {
+  spring: "🌸 Spring",
+  summer: "🌻 Summer",
+  autumn: "🍁 Autumn",
+  winter: "❄️ Winter",
+};
+
+export class HudManager {
+  private root: HTMLElement;
+  private net: NetworkManager;
+  private onModalToggle: (open: boolean) => void;
+
+  private hudContainer: HTMLDivElement;
+  private topHud: HTMLDivElement;
+  private playersBar: HTMLDivElement;
+  private bottomHud: HTMLDivElement;
+  private chatPanel: HTMLDivElement;
+  private chatLog: HTMLDivElement;
+  private chatInput: HTMLInputElement;
+  private modalHost: HTMLDivElement;
+  private toastStack: HTMLDivElement;
+
+  private activeModal: ActiveModal = { type: "none" };
+  private selectedInvSlot: number | null = null;
+  private selectedChestSource: { side: "player" | "chest"; idx: number } | null = null;
+  private inGame = false;
+  private refreshScheduled = false;
+
+  constructor(root: HTMLElement, net: NetworkManager, onModalToggle: (open: boolean) => void) {
+    this.root = root;
+    this.net = net;
+    this.onModalToggle = onModalToggle;
+
+    this.hudContainer = document.createElement("div");
+    this.hudContainer.className = "hidden";
+    this.root.appendChild(this.hudContainer);
+
+    this.topHud = document.createElement("div");
+    this.topHud.className = "top-hud";
+    this.hudContainer.appendChild(this.topHud);
+
+    this.playersBar = document.createElement("div");
+    this.playersBar.className = "players-online-bar";
+    this.hudContainer.appendChild(this.playersBar);
+
+    this.bottomHud = document.createElement("div");
+    this.bottomHud.className = "bottom-hud";
+    this.hudContainer.appendChild(this.bottomHud);
+
+    this.chatPanel = document.createElement("div");
+    this.chatPanel.className = "chat-panel";
+    this.chatPanel.innerHTML = `
+      <div class="chat-log"></div>
+      <div class="emote-bar">
+        ${EMOTES.map((e) => `<button class="emote-btn" title="${e.text}" data-emote="${e.label}">${e.label}</button>`).join("")}
+      </div>
+      <div class="chat-input-row">
+        <input class="pixel-input" id="chat-input" placeholder="Press Enter to chat..." maxlength="140" style="font-size:11px;padding:5px 7px;" />
+        <button class="pixel-btn small" id="chat-send">Send</button>
+      </div>
+    `;
+    this.hudContainer.appendChild(this.chatPanel);
+    this.chatLog = this.chatPanel.querySelector(".chat-log") as HTMLDivElement;
+    this.chatInput = this.chatPanel.querySelector("#chat-input") as HTMLInputElement;
+
+    this.modalHost = document.createElement("div");
+    this.root.appendChild(this.modalHost);
+
+    this.toastStack = document.createElement("div");
+    this.toastStack.className = "toast-stack";
+    this.root.appendChild(this.toastStack);
+
+    this.bindGlobalKeys();
+    this.bindChatAndEmotes();
+  }
+
+  public enterGame(): void {
+    this.inGame = true;
+    this.hudContainer.classList.remove("hidden");
+    this.renderHud();
+  }
+
+  public showToast(text: string, kind: "info" | "error" | "good" = "info"): void {
+    const el = document.createElement("div");
+    el.className = `toast-item ${kind}`;
+    el.textContent = text;
+    this.toastStack.appendChild(el);
+    if (kind === "error") audioManager.playSfx("ui_denied", 0.55);
+    window.setTimeout(() => {
+      el.style.opacity = "0";
+      el.style.transition = "opacity 0.25s ease";
+      window.setTimeout(() => el.remove(), 260);
+    }, 2800);
+  }
+
+  public appendChat(msg: ChatBroadcast): void {
+    const line = document.createElement("div");
+    line.className = `chat-line${msg.system ? " sys" : ""}`;
+    line.textContent = msg.system ? `★ ${msg.text}` : `${msg.sender}: ${msg.text}`;
+    this.chatLog.appendChild(line);
+    while (this.chatLog.children.length > 40) this.chatLog.firstChild?.remove();
+    this.chatLog.scrollTop = this.chatLog.scrollHeight;
+  }
+
+  public openChest(chestId: string): void {
+    audioManager.playSfx("menu_open", 0.65);
+    this.selectedChestSource = null;
+    this.setModal({ type: "chest", chestId });
+  }
+
+  public openShop(info: { role: string; name: string; greeting: string }): void {
+    audioManager.playSfx("menu_open", 0.65);
+    const defaultTab = info.role === "carpenter" ? "upgrades" : info.role === "fisherman" ? "sell" : "buy";
+    this.setModal({ type: "shop", role: info.role, name: info.name, greeting: info.greeting, tab: defaultTab });
+  }
+
+  public openDaySummary(payload: DaySummaryPayload): void {
+    this.setModal({ type: "day_summary", payload });
+  }
+
+  public closeDaySummary(): void {
+    if (this.activeModal.type === "day_summary") {
+      this.setModal({ type: "none" });
+    }
+  }
+
+  public openCredits(): void {
+    this.setModal({ type: "settings", tab: "credits" });
+  }
+
+  public downloadExportedSave(data: unknown): void {
+    const code = this.net.state?.roomCode || "farm";
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `meadowbrook-${code}-save.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    this.showToast("Exported farm save file!", "good");
+  }
+
+  public scheduleRefresh(): void {
+    if (!this.inGame || this.refreshScheduled) return;
+    this.refreshScheduled = true;
+    requestAnimationFrame(() => {
+      this.refreshScheduled = false;
+      this.renderHud();
+      if (this.activeModal.type === "inventory" || this.activeModal.type === "chest" || this.activeModal.type === "shop") {
+        this.renderModal();
+      }
+    });
+  }
+
+  private setModal(m: ActiveModal): void {
+    this.activeModal = m;
+    this.onModalToggle(m.type !== "none");
+    this.renderModal();
+  }
+
+  private bindGlobalKeys(): void {
+    window.addEventListener("keydown", (e) => {
+      if (!this.inGame) {
+        if (e.key === "Escape" && this.activeModal.type !== "none") {
+          this.setModal({ type: "none" });
+        }
+        return;
+      }
+
+      const focusedInput = document.activeElement?.tagName === "INPUT";
+      if (e.key === "Escape") {
+        if (focusedInput) {
+          (document.activeElement as HTMLElement).blur();
+        } else if (this.activeModal.type !== "none" && this.activeModal.type !== "day_summary") {
+          audioManager.playSfx("menu_close", 0.55);
+          this.setModal({ type: "none" });
+        }
+        return;
+      }
+
+      if (e.key === "Enter" && this.activeModal.type === "none") {
+        if (document.activeElement === this.chatInput) {
+          this.sendChatMessage();
+          this.chatInput.blur();
+        } else if (!focusedInput) {
+          e.preventDefault();
+          this.chatInput.focus();
+        }
+        return;
+      }
+
+      if (focusedInput) return;
+
+      if (e.key.toLowerCase() === "e") {
+        if (this.activeModal.type === "inventory") {
+          audioManager.playSfx("menu_close", 0.55);
+          this.setModal({ type: "none" });
+        } else if (this.activeModal.type === "none") {
+          audioManager.playSfx("menu_open", 0.55);
+          this.selectedInvSlot = null;
+          this.setModal({ type: "inventory", tab: "bag" });
+        }
+        return;
+      }
+
+      if (e.key.toLowerCase() === "c" && this.activeModal.type === "none") {
+        audioManager.playSfx("menu_open", 0.55);
+        this.setModal({ type: "inventory", tab: "craft" });
+        return;
+      }
+
+      if (e.key === "?" || e.key.toLowerCase() === "h") {
+        if (this.activeModal.type === "none") {
+          this.setModal({ type: "settings", tab: "controls" });
+        }
+        return;
+      }
+
+      // Hotbar keys 1..9, 0
+      if (this.activeModal.type === "none") {
+        if (e.key >= "1" && e.key <= "9") {
+          audioManager.playSfx("equip", 0.35);
+          this.net.sendSelectSlot(Number(e.key) - 1);
+        } else if (e.key === "0") {
+          audioManager.playSfx("equip", 0.35);
+          this.net.sendSelectSlot(9);
+        }
+      }
+    });
+
+    window.addEventListener(
+      "wheel",
+      (e) => {
+        if (!this.inGame || this.activeModal.type !== "none") return;
+        const lp = this.net.localPlayer;
+        if (!lp) return;
+        const next = ((lp.selectedSlot || 0) + (e.deltaY > 0 ? 1 : -1) + 10) % 10;
+        this.net.sendSelectSlot(next);
+      },
+      { passive: true }
+    );
+  }
+
+  private bindChatAndEmotes(): void {
+    this.chatPanel.querySelector("#chat-send")?.addEventListener("click", () => this.sendChatMessage());
+    this.chatPanel.querySelectorAll<HTMLButtonElement>("[data-emote]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        audioManager.playSfx("cozy_emote", 0.6);
+        this.net.sendEmote(btn.dataset.emote || "❤️");
+      });
+    });
+  }
+
+  private sendChatMessage(): void {
+    const text = this.chatInput.value.trim();
+    if (!text) return;
+    this.net.sendChat(text);
+    this.chatInput.value = "";
+  }
+
+  // ==================== MAIN HUD RENDERING ====================
+
+  private renderHud(): void {
+    const st = this.net.state;
+    const lp = this.net.localPlayer;
+    if (!st || !lp) return;
+
+    const zoneName = MAPS[lp.zone as ZoneId]?.name || lp.zone;
+    const seasonLabel = SEASON_ICON[st.season] || st.season;
+    const weatherIcon = WEATHER_ICON[st.weather] || "☀️";
+
+    this.topHud.innerHTML = `
+      <div class="hud-cluster">
+        <div class="pixel-panel hud-pill">
+          <span>${seasonLabel} · Day ${st.day}, Y${st.year}</span>
+          <span>|</span>
+          <span>${weatherIcon} ${formatTime(st.minutesOfDay)}</span>
+        </div>
+        <div class="pixel-panel hud-pill gold-pill">
+          💰 ${st.gold}g
+        </div>
+        <div class="pixel-panel hud-pill">
+          📍 ${zoneName}
+        </div>
+      </div>
+      <div class="hud-cluster">
+        <div class="pixel-panel hud-pill room-pill" id="btn-copy-invite" title="Click to copy invite link">
+          🔗 Code: <strong>${st.roomCode}</strong>
+        </div>
+        <button class="pixel-btn small" id="btn-open-bag">🎒 Bag (E)</button>
+        <button class="pixel-btn small secondary" id="btn-open-settings">⚙️</button>
+        <button class="pixel-btn small secondary" id="btn-open-help">?</button>
+      </div>
+    `;
+
+    this.topHud.querySelector("#btn-copy-invite")?.addEventListener("click", () => {
+      const shareUrl = `${window.location.origin}${window.location.pathname}?farm=${st.roomCode}`;
+      navigator.clipboard?.writeText(shareUrl).catch(() => {});
+      audioManager.playSfx("ui_confirm", 0.6);
+      this.showToast(`Copied invite link! Code: ${st.roomCode}`, "good");
+    });
+    this.topHud.querySelector("#btn-open-bag")?.addEventListener("click", () => {
+      audioManager.playSfx("menu_open", 0.55);
+      this.selectedInvSlot = null;
+      this.setModal({ type: "inventory", tab: "bag" });
+    });
+    this.topHud.querySelector("#btn-open-settings")?.addEventListener("click", () => {
+      audioManager.playSfx("menu_open", 0.55);
+      this.setModal({ type: "settings", tab: "audio" });
+    });
+    this.topHud.querySelector("#btn-open-help")?.addEventListener("click", () => {
+      audioManager.playSfx("menu_open", 0.55);
+      this.setModal({ type: "settings", tab: "controls" });
+    });
+
+    // Online players list
+    const chips: string[] = [];
+    st.players?.forEach((p: any) => {
+      const zIcon = p.zone === "farm" ? "🌾" : p.zone === "farmhouse" ? "🏡" : p.zone === "town" ? "🏘️" : "🏖️";
+      const sleepTxt = p.inBed ? " 💤" : "";
+      chips.push(`<div class="player-chip">${zIcon} ${this.esc(p.name)}${sleepTxt}</div>`);
+    });
+    this.playersBar.innerHTML = chips.join("");
+
+    // Hotbar & energy
+    const selected = lp.selectedSlot ?? 0;
+    const heldSlot = lp.inventory?.[selected];
+    const heldDef = heldSlot?.itemId ? getItemDef(heldSlot.itemId) : undefined;
+    const tierNames = ["", "Copper ", "Iron ", "Gold "];
+    const heldLabel = heldDef
+      ? `${heldDef.category === "tool" ? tierNames[lp.toolTier || 0] : ""}${heldDef.name}${
+          heldDef.toolKind === "watering_can" ? ` (${lp.waterCharges}/${MAX_WATER_CAN})` : ""
+        }`
+      : "Empty Hands";
+
+    const slotsHtml: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      const s = lp.inventory?.[i];
+      const itemId = s?.itemId || "";
+      const qty = s?.qty || 0;
+      const def = itemId ? getItemDef(itemId) : undefined;
+      const isWaterCan = def?.toolKind === "watering_can";
+      const waterPct = Math.round(((lp.waterCharges ?? 0) / MAX_WATER_CAN) * 100);
+      slotsHtml.push(`
+        <div class="inv-slot ${i === selected ? "selected" : ""}" data-hotbar="${i}" title="${def ? this.esc(def.name) : "Empty"}">
+          <span class="slot-num">${i === 9 ? 0 : i + 1}</span>
+          ${itemId ? renderItemIconHtml(itemId, 32) : ""}
+          ${qty > 1 ? `<span class="slot-qty">${qty}</span>` : ""}
+          ${isWaterCan ? `<div class="water-bar"><div class="water-bar-fill" style="width:${waterPct}%"></div></div>` : ""}
+        </div>
+      `);
+    }
+
+    const energyPct = Math.max(0, Math.min(100, Math.round(((lp.energy ?? 100) / (lp.maxEnergy || 100)) * 100)));
+    const sleepBannerHtml =
+      st.sleepingCount > 0
+        ? `<div class="sleep-banner">💤 ${st.sleepingCount}/${st.totalPlayers} players sleeping in farmhouse beds...</div>`
+        : lp.zone === "farmhouse"
+        ? `<div class="sleep-banner">🏡 Walk to a bed & press F (or click) to sleep and end the day</div>`
+        : "";
+
+    this.bottomHud.innerHTML = `
+      ${sleepBannerHtml}
+      <div class="held-item-name">${this.esc(heldLabel)}</div>
+      <div class="hotbar-wrap">
+        <div class="pixel-panel hotbar-slots">${slotsHtml.join("")}</div>
+        <div class="pixel-panel energy-box" title="Energy: ${lp.energy}/${lp.maxEnergy}">
+          <div class="energy-track"><div class="energy-fill" style="height:${energyPct}%"></div></div>
+          <span>⚡${lp.energy}</span>
+        </div>
+      </div>
+    `;
+
+    this.bottomHud.querySelectorAll<HTMLElement>("[data-hotbar]").forEach((el) => {
+      el.addEventListener("click", () => {
+        audioManager.playSfx("equip", 0.35);
+        this.net.sendSelectSlot(Number(el.dataset.hotbar));
+      });
+    });
+  }
+
+  // ==================== MODALS ====================
+
+  private renderModal(): void {
+    const m = this.activeModal;
+    if (m.type === "none") {
+      this.modalHost.innerHTML = "";
+      return;
+    }
+
+    if (m.type === "inventory") {
+      this.renderInventoryModal(m.tab);
+    } else if (m.type === "shop") {
+      this.renderShopModal(m);
+    } else if (m.type === "chest") {
+      this.renderChestModal(m.chestId);
+    } else if (m.type === "day_summary") {
+      this.renderDaySummaryModal(m.payload);
+    } else if (m.type === "settings") {
+      this.renderSettingsModal(m.tab);
+    }
+  }
+
+  private renderInventoryModal(tab: "bag" | "craft"): void {
+    const lp = this.net.localPlayer;
+    if (!lp) return;
+
+    const countOf = (id: string): number => {
+      let total = 0;
+      for (let i = 0; i < 36; i++) {
+        if (lp.inventory?.[i]?.itemId === id) total += lp.inventory[i].qty;
+      }
+      return total;
+    };
+
+    let bodyHtml = "";
+    if (tab === "bag") {
+      const cells: string[] = [];
+      for (let i = 0; i < 36; i++) {
+        const s = lp.inventory?.[i];
+        const itemId = s?.itemId || "";
+        const qty = s?.qty || 0;
+        const def = itemId ? getItemDef(itemId) : undefined;
+        cells.push(`
+          <div class="inv-slot ${this.selectedInvSlot === i ? "selected" : ""}" data-inv="${i}" title="${
+            def ? this.esc(`${def.name}: ${def.description}`) : "Empty Slot"
+          }">
+            ${i < 10 ? `<span class="slot-num">${i === 9 ? 0 : i + 1}</span>` : ""}
+            ${itemId ? renderItemIconHtml(itemId, 32) : ""}
+            ${qty > 1 ? `<span class="slot-qty">${qty}</span>` : ""}
+          </div>
+        `);
+      }
+      bodyHtml = `
+        <p style="font-size:11px;color:#5c3e26;margin:0 0 10px;">
+          Left-click two slots to swap or merge stacks · Right-click a stack to split in half. Top row = Hotbar.
+        </p>
+        <div class="inv-grid">${cells.join("")}</div>
+      `;
+    } else {
+      const rows = CRAFTING_RECIPES.map((r) => {
+        const canCraft = r.ingredients.every((ing) => countOf(ing.itemId) >= ing.qty);
+        const ingText = r.ingredients
+          .map((ing) => {
+            const name = getItemDef(ing.itemId)?.name || ing.itemId;
+            const have = countOf(ing.itemId);
+            return `<span style="color:${have >= ing.qty ? "#2b6b21" : "#a82d20"}">${name} ${have}/${ing.qty}</span>`;
+          })
+          .join(" · ");
+        return `
+          <div class="list-row">
+            <div class="list-row-left">
+              ${renderItemIconHtml(r.outputItemId, 32)}
+              <div>
+                <div class="list-row-title">${this.esc(r.name)}</div>
+                <div class="list-row-sub">${this.esc(r.description)}</div>
+                <div class="list-row-sub">${ingText}</div>
+              </div>
+            </div>
+            <button class="pixel-btn small green" data-craft="${r.id}" ${canCraft ? "" : "disabled"}>Craft</button>
+          </div>
+        `;
+      }).join("");
+      bodyHtml = `<div class="recipe-list">${rows}</div>`;
+    }
+
+    this.modalHost.innerHTML = `
+      <div class="modal-backdrop" id="modal-bg">
+        <div class="pixel-panel modal-box">
+          <div class="modal-header">
+            <h2>🎒 Backpack & Crafting</h2>
+            <button class="pixel-btn small secondary" id="modal-close">✕</button>
+          </div>
+          <div class="modal-tabs">
+            <button class="pixel-btn small ${tab === "bag" ? "green" : "secondary"}" id="tab-bag">Inventory (36)</button>
+            <button class="pixel-btn small ${tab === "craft" ? "green" : "secondary"}" id="tab-craft">Crafting (${CRAFTING_RECIPES.length})</button>
+          </div>
+          <div class="modal-body">${bodyHtml}</div>
+        </div>
+      </div>
+    `;
+
+    this.bindModalClose();
+    this.modalHost.querySelector("#tab-bag")?.addEventListener("click", () =>
+      this.setModal({ type: "inventory", tab: "bag" })
+    );
+    this.modalHost.querySelector("#tab-craft")?.addEventListener("click", () =>
+      this.setModal({ type: "inventory", tab: "craft" })
+    );
+
+    this.modalHost.querySelectorAll<HTMLElement>("[data-inv]").forEach((el) => {
+      const idx = Number(el.dataset.inv);
+      el.addEventListener("click", () => {
+        if (this.selectedInvSlot === null) {
+          if (lp.inventory?.[idx]?.itemId) {
+            this.selectedInvSlot = idx;
+            audioManager.playSfx("ui_hover", 0.5);
+            this.renderModal();
+          }
+        } else if (this.selectedInvSlot === idx) {
+          this.selectedInvSlot = null;
+          this.renderModal();
+        } else {
+          this.net.sendInvMove(this.selectedInvSlot, idx);
+          audioManager.playSfx("equip", 0.5);
+          this.selectedInvSlot = null;
+        }
+      });
+      el.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        this.net.sendInvSplit(idx);
+        audioManager.playSfx("equip", 0.45);
+      });
+    });
+
+    this.modalHost.querySelectorAll<HTMLButtonElement>("[data-craft]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.net.sendCraft(btn.dataset.craft!);
+      });
+    });
+  }
+
+  private renderShopModal(m: Extract<ActiveModal, { type: "shop" }>): void {
+    const st = this.net.state;
+    const lp = this.net.localPlayer;
+    if (!st || !lp) return;
+
+    const bonusFish = m.role === "fisherman";
+    let bodyHtml = "";
+
+    if (m.tab === "buy") {
+      const stock = getGeneralStoreStock(st.season as Season);
+      bodyHtml = `<div class="shop-list">${stock
+        .map((offer) => {
+          const def = getItemDef(offer.itemId);
+          if (!def) return "";
+          const can1 = st.gold >= offer.price;
+          const can5 = st.gold >= offer.price * 5;
+          return `
+            <div class="list-row">
+              <div class="list-row-left">
+                ${renderItemIconHtml(offer.itemId, 32)}
+                <div>
+                  <div class="list-row-title">${this.esc(def.name)} — <strong>${offer.price}g</strong></div>
+                  <div class="list-row-sub">${this.esc(offer.tag)} · ${this.esc(def.description)}</div>
+                </div>
+              </div>
+              <div style="display:flex;gap:4px;">
+                <button class="pixel-btn small green" data-buy="${offer.itemId}:1" ${can1 ? "" : "disabled"}>Buy 1</button>
+                <button class="pixel-btn small" data-buy="${offer.itemId}:5" ${can5 ? "" : "disabled"}>×5</button>
+              </div>
+            </div>
+          `;
+        })
+        .join("")}</div>`;
+    } else if (m.tab === "sell") {
+      const sellables: string[] = [];
+      for (let i = 0; i < 36; i++) {
+        const s = lp.inventory?.[i];
+        if (!s?.itemId || s.qty <= 0) continue;
+        const def = getItemDef(s.itemId);
+        if (!def || def.sellPrice <= 0 || def.category === "tool") continue;
+        const unit = bonusFish && def.category === "fish" ? Math.round(def.sellPrice * 1.1) : def.sellPrice;
+        sellables.push(`
+          <div class="list-row">
+            <div class="list-row-left">
+              ${renderItemIconHtml(s.itemId, 32)}
+              <div>
+                <div class="list-row-title">${this.esc(def.name)} ×${s.qty}</div>
+                <div class="list-row-sub">${unit}g each${bonusFish && def.category === "fish" ? " (+10% Fin Bonus!)" : ""}</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:4px;">
+              <button class="pixel-btn small" data-sell="${i}:1">Sell 1 (${unit}g)</button>
+              ${s.qty > 1 ? `<button class="pixel-btn small green" data-sell="${i}:${s.qty}">All (${unit * s.qty}g)</button>` : ""}
+            </div>
+          </div>
+        `);
+      }
+      bodyHtml =
+        sellables.length > 0
+          ? `<div class="shop-list">${sellables.join("")}</div>`
+          : `<p style="font-size:12px;color:#5c3e26;">No sellable crops, fish, or farm products in your backpack yet.</p>`;
+    } else {
+      // Tool Upgrades & Farm Animals (Blacksmith Jack)
+      const nextUp = TOOL_UPGRADES.find((u) => u.tier === (lp.toolTier || 0) + 1);
+      const countOre = (id: string) => {
+        let total = 0;
+        for (let i = 0; i < 36; i++) if (lp.inventory?.[i]?.itemId === id) total += lp.inventory[i].qty;
+        return total;
+      };
+
+      const upgradeHtml = nextUp
+        ? (() => {
+            const haveOre = countOre(nextUp.oreItemId);
+            const oreName = getItemDef(nextUp.oreItemId)?.name || nextUp.oreItemId;
+            const can = st.gold >= nextUp.goldCost && haveOre >= nextUp.oreQty;
+            return `
+              <div class="list-row">
+                <div class="list-row-left">
+                  ${renderItemIconHtml("tool_hoe", 32)}
+                  <div>
+                    <div class="list-row-title">Upgrade All Tools -> ${nextUp.name}</div>
+                    <div class="list-row-sub">${nextUp.areaLabel}</div>
+                    <div class="list-row-sub">Cost: ${nextUp.goldCost}g + ${nextUp.oreQty}× ${oreName} (you have ${haveOre})</div>
+                  </div>
+                </div>
+                <button class="pixel-btn small green" id="btn-upgrade-tool" ${can ? "" : "disabled"}>Upgrade</button>
+              </div>
+            `;
+          })()
+        : `<div class="list-row"><strong>✨ Your tools are maxed at Gold Tier!</strong></div>`;
+
+      const animalRows = (["chicken", "cow", "sheep"] as const)
+        .map((kind) => {
+          const def = ANIMALS_CATALOG[kind];
+          const can = st.gold >= def.cost;
+          return `
+            <div class="list-row">
+              <div class="list-row-left">
+                ${renderItemIconHtml(def.produceItemId, 32)}
+                <div>
+                  <div class="list-row-title">Adopt ${def.name} — ${def.cost}g</div>
+                  <div class="list-row-sub">Produces ${def.produceName} daily when fed · Lives in ${def.housing} pasture</div>
+                </div>
+              </div>
+              <button class="pixel-btn small green" data-buy-ani="${kind}" ${can ? "" : "disabled"}>Adopt</button>
+            </div>
+          `;
+        })
+        .join("");
+
+      bodyHtml = `
+        <h3 style="margin:0 0 8px;font-size:14px;">⚒️ Tool Upgrades</h3>
+        <div class="shop-list" style="margin-bottom:14px;">${upgradeHtml}</div>
+        <h3 style="margin:0 0 8px;font-size:14px;">🐄 Adopt Farm Animals</h3>
+        <div class="shop-list">${animalRows}</div>
+      `;
+    }
+
+    this.modalHost.innerHTML = `
+      <div class="modal-backdrop" id="modal-bg">
+        <div class="pixel-panel modal-box">
+          <div class="modal-header">
+            <h2>🏪 ${this.esc(m.name)} · 💰 ${st.gold}g</h2>
+            <button class="pixel-btn small secondary" id="modal-close">✕</button>
+          </div>
+          <p style="margin:0 0 10px;font-size:11px;color:#5c3e26;">"${this.esc(m.greeting)}"</p>
+          <div class="modal-tabs">
+            ${m.role !== "carpenter" ? `<button class="pixel-btn small ${m.tab === "buy" ? "green" : "secondary"}" data-stab="buy">Buy Seeds & Goods</button>` : ""}
+            <button class="pixel-btn small ${m.tab === "sell" ? "green" : "secondary"}" data-stab="sell">Sell Items${bonusFish ? " (+10% Fish)" : ""}</button>
+            ${m.role === "carpenter" ? `<button class="pixel-btn small ${m.tab === "upgrades" ? "green" : "secondary"}" data-stab="upgrades">Upgrades & Animals</button>` : ""}
+          </div>
+          <div class="modal-body">${bodyHtml}</div>
+        </div>
+      </div>
+    `;
+
+    this.bindModalClose();
+    this.modalHost.querySelectorAll<HTMLButtonElement>("[data-stab]").forEach((b) => {
+      b.addEventListener("click", () => {
+        audioManager.playSfx("ui_hover", 0.5);
+        this.setModal({ ...m, tab: b.dataset.stab as "buy" | "sell" | "upgrades" });
+      });
+    });
+    this.modalHost.querySelectorAll<HTMLButtonElement>("[data-buy]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const [itemId, qty] = b.dataset.buy!.split(":");
+        audioManager.playSfx("buy_sell", 0.65);
+        this.net.sendShopBuy(itemId, Number(qty));
+      });
+    });
+    this.modalHost.querySelectorAll<HTMLButtonElement>("[data-sell]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const [slotIdx, qty] = b.dataset.sell!.split(":");
+        audioManager.playSfx("buy_sell", 0.65);
+        this.net.sendShopSell(Number(slotIdx), Number(qty), bonusFish);
+      });
+    });
+    this.modalHost.querySelector("#btn-upgrade-tool")?.addEventListener("click", () => {
+      audioManager.playSfx("levelup", 0.75, 0);
+      this.net.sendUpgradeTool();
+    });
+    this.modalHost.querySelectorAll<HTMLButtonElement>("[data-buy-ani]").forEach((b) => {
+      b.addEventListener("click", () => {
+        audioManager.playSfx("cozy_pet", 0.7);
+        this.net.sendBuyAnimal(b.dataset.buyAni as "chicken" | "cow" | "sheep");
+      });
+    });
+  }
+
+  private renderChestModal(chestId: string): void {
+    const chest = this.net.state?.chests?.get(chestId);
+    const lp = this.net.localPlayer;
+    if (!chest || !lp) {
+      this.setModal({ type: "none" });
+      return;
+    }
+
+    const renderGrid = (slots: any, side: "chest" | "player", count: number) => {
+      const out: string[] = [];
+      for (let i = 0; i < count; i++) {
+        const s = slots?.[i];
+        const itemId = s?.itemId || "";
+        const qty = s?.qty || 0;
+        const sel = this.selectedChestSource?.side === side && this.selectedChestSource.idx === i;
+        out.push(`
+          <div class="inv-slot ${sel ? "selected" : ""}" data-cs="${side}:${i}" title="${
+            itemId ? this.esc(getItemDef(itemId)?.name || itemId) : "Empty"
+          }">
+            ${itemId ? renderItemIconHtml(itemId, 32) : ""}
+            ${qty > 1 ? `<span class="slot-qty">${qty}</span>` : ""}
+          </div>
+        `);
+      }
+      return out.join("");
+    };
+
+    this.modalHost.innerHTML = `
+      <div class="modal-backdrop" id="modal-bg">
+        <div class="pixel-panel modal-box">
+          <div class="modal-header">
+            <h2>📦 Shared Co-op Chest</h2>
+            <button class="pixel-btn small secondary" id="modal-close">✕</button>
+          </div>
+          <div class="modal-body">
+            <p style="font-size:11px;color:#5c3e26;margin:0 0 8px;">
+              Click one slot, then click another slot (in Chest or Backpack) to move or stack items. Shift-click quick transfers!
+            </p>
+            <h3 style="margin:0 0 6px;font-size:12px;">Chest Storage (Shared Live)</h3>
+            <div class="inv-grid" style="grid-template-columns:repeat(8,46px);margin-bottom:14px;">
+              ${renderGrid(chest.slots, "chest", 24)}
+            </div>
+            <h3 style="margin:0 0 6px;font-size:12px;">Your Backpack</h3>
+            <div class="inv-grid">${renderGrid(lp.inventory, "player", 36)}</div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.bindModalClose();
+    this.modalHost.querySelectorAll<HTMLElement>("[data-cs]").forEach((el) => {
+      el.addEventListener("click", (ev) => {
+        const [side, idxStr] = el.dataset.cs!.split(":") as ["player" | "chest", string];
+        const idx = Number(idxStr);
+        const srcArr = side === "player" ? lp.inventory : chest.slots;
+        const dstSide = side === "player" ? "chest" : "player";
+        const dstArr = dstSide === "player" ? lp.inventory : chest.slots;
+
+        if ((ev as MouseEvent).shiftKey && srcArr?.[idx]?.itemId) {
+          const dstLen = dstSide === "player" ? 36 : 24;
+          // Find matching stack or first empty
+          let targetIdx = -1;
+          for (let i = 0; i < dstLen; i++) {
+            if (dstArr?.[i]?.itemId === srcArr[idx].itemId && dstArr[i].qty < 99) {
+              targetIdx = i;
+              break;
+            }
+          }
+          if (targetIdx === -1) {
+            for (let i = 0; i < dstLen; i++) {
+              if (!dstArr?.[i]?.itemId) {
+                targetIdx = i;
+                break;
+              }
+            }
+          }
+          if (targetIdx !== -1) {
+            this.net.sendChestTransfer(chestId, side, idx, dstSide, targetIdx);
+            audioManager.playSfx("equip", 0.5);
+          }
+          return;
+        }
+
+        if (!this.selectedChestSource) {
+          if (srcArr?.[idx]?.itemId) {
+            this.selectedChestSource = { side, idx };
+            audioManager.playSfx("ui_hover", 0.45);
+            this.renderModal();
+          }
+        } else if (this.selectedChestSource.side === side && this.selectedChestSource.idx === idx) {
+          this.selectedChestSource = null;
+          this.renderModal();
+        } else {
+          this.net.sendChestTransfer(chestId, this.selectedChestSource.side, this.selectedChestSource.idx, side, idx);
+          audioManager.playSfx("equip", 0.5);
+          this.selectedChestSource = null;
+        }
+      });
+    });
+  }
+
+  private renderDaySummaryModal(p: DaySummaryPayload): void {
+    const linesHtml =
+      p.lines.length > 0
+        ? p.lines
+            .map(
+              (l) => `
+            <div class="list-row">
+              <div class="list-row-left">
+                ${renderItemIconHtml(l.itemId, 28)}
+                <span>${this.esc(l.name)} ×${l.qty} (${l.unitPrice}g)</span>
+              </div>
+              <strong>+${l.totalGold}g</strong>
+            </div>
+          `
+            )
+            .join("")
+        : `<p style="font-size:12px;color:#5c3e26;text-align:center;">No items were placed in the Shipping Bin today.</p>`;
+
+    this.modalHost.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="pixel-panel modal-box" style="max-width:520px;">
+          <div class="modal-header">
+            <h2>🌙 End of ${p.completedSeason.toUpperCase()} Day ${p.completedDay}, Year ${p.completedYear}</h2>
+          </div>
+          <div class="modal-body">
+            ${
+              p.passedOut
+                ? `<p style="color:#a82d20;font-size:11px;margin:0 0 10px;">It got past 2:00 AM! Everyone drifted home to bed tired (65% energy tomorrow).</p>`
+                : ""
+            }
+            <div class="shop-list" style="margin-bottom:12px;">${linesHtml}</div>
+            <div class="list-row" style="background:#fff3cf;border-color:#d49724;">
+              <strong>Total Shipped Earnings</strong>
+              <strong style="font-size:16px;color:#7a4b00;" id="tally-earned">+0g</strong>
+            </div>
+            <p style="font-size:12px;margin:10px 0 14px;text-align:center;">
+              Tomorrow: <strong>${SEASON_ICON[p.nextSeason]} Day ${p.nextDay}</strong> · Forecast: <strong>${WEATHER_ICON[p.nextWeather]} ${p.nextWeather}</strong><br/>
+              Shared Treasury: <strong>💰 ${p.newTreasuryGold}g</strong> · <em>Farm Saved!</em>
+            </p>
+            <button class="pixel-btn green" id="btn-summary-ok" style="width:100%;">🌅 Start Next Morning</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // Animated Stardew-style rolling gold counter!
+    const counterEl = this.modalHost.querySelector("#tally-earned") as HTMLElement;
+    if (p.totalEarned > 0) {
+      let cur = 0;
+      const step = Math.max(1, Math.ceil(p.totalEarned / 24));
+      const timer = window.setInterval(() => {
+        cur = Math.min(p.totalEarned, cur + step);
+        counterEl.textContent = `+${cur}g`;
+        if (cur >= p.totalEarned) {
+          clearInterval(timer);
+          audioManager.playSfx("cozy_coin", 0.7);
+        }
+      }, 32);
+    }
+
+    this.modalHost.querySelector("#btn-summary-ok")?.addEventListener("click", (e) => {
+      audioManager.playSfx("ui_confirm", 0.7);
+      const btn = e.currentTarget as HTMLButtonElement;
+      btn.disabled = true;
+      btn.textContent = "Waiting for friends...";
+      this.net.sendDaySummaryReady();
+    });
+  }
+
+  private renderSettingsModal(tab: "audio" | "controls" | "save" | "credits"): void {
+    const s = audioManager.settings;
+    let bodyHtml = "";
+
+    if (tab === "audio") {
+      bodyHtml = `
+        <div class="shop-list">
+          <div class="list-row">
+            <span>Master Volume</span>
+            <input type="range" id="vol-master" min="0" max="100" value="${Math.round(s.master * 100)}" />
+          </div>
+          <div class="list-row">
+            <span>Music Volume</span>
+            <input type="range" id="vol-music" min="0" max="100" value="${Math.round(s.music * 100)}" />
+          </div>
+          <div class="list-row">
+            <span>SFX & Rain Ambience</span>
+            <input type="range" id="vol-sfx" min="0" max="100" value="${Math.round(s.sfx * 100)}" />
+          </div>
+          <div class="list-row">
+            <span>Mute All Audio</span>
+            <button class="pixel-btn small ${s.muted ? "danger" : "green"}" id="btn-mute-all">${s.muted ? "Muted 🔇" : "Sound On 🔊"}</button>
+          </div>
+        </div>
+      `;
+    } else if (tab === "controls") {
+      bodyHtml = `
+        <div style="font-size:12px;line-height:1.8;">
+          <div><strong>WASD / Arrow Keys</strong> — Walk (hold <strong>Shift</strong> to sprint)</div>
+          <div><strong>Left Click / Space</strong> — Use selected Tool, plant Seed, eat Crop, or place Craftable</div>
+          <div><strong>Right Click / F</strong> — Interact (Harvest, Pet/Collect Animals, Open Chest, Ship Item, Sleep, Talk to Shopkeepers)</div>
+          <div><strong>1–9, 0 / Mouse Wheel</strong> — Switch Hotbar slot</div>
+          <div><strong>E</strong> — Backpack & Inventory · <strong>C</strong> — Crafting</div>
+          <div><strong>Enter</strong> — Chat · <strong>Esc</strong> — Close menu</div>
+          <hr style="border:1px dashed #9e6238;margin:10px 0;" />
+          <div style="color:#5c3e26;">
+            <strong>Quick Start Tips:</strong><br/>
+            1. Till grass with the <strong>Hoe</strong>, plant <strong>Seeds</strong>, and water with the <strong>Watering Can</strong> (refill at the pond or well).<br/>
+            2. Walk <strong>East</strong> to Blossom Town for Farmer Bob's Seed Shop & Blacksmith Jack's Tool Upgrades + Animals.<br/>
+            3. Walk <strong>South</strong> to Sunny Cove Beach for Pier Fishing & Fisherman Fin (+10% fish prices!).<br/>
+            4. Enter your <strong>Farmhouse</strong> and press <strong>F</strong> near a bed when everyone is ready to sleep & save!
+          </div>
+        </div>
+      `;
+    } else if (tab === "save") {
+      bodyHtml = `
+        <p style="font-size:11px;color:#5c3e26;margin:0 0 12px;">
+          Your farm auto-saves on the server every minute and every night. You can also export a local <code>.json</code> backup anytime or restore one into this room!
+        </p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="pixel-btn green" id="btn-export-save">💾 Export Farm Save (.json)</button>
+          <label class="pixel-btn secondary" style="display:inline-flex;align-items:center;cursor:pointer;">
+            📂 Import Farm Save (.json)
+            <input type="file" id="inp-import-save" accept=".json" style="display:none;" />
+          </label>
+        </div>
+      `;
+    } else {
+      bodyHtml = `
+        <div style="font-size:11px;line-height:1.7;">
+          <p style="margin-top:0;">All art, music, and sound effects are crafted by human artists:</p>
+          <div><strong>Art:</strong> Cute Fantasy RPG (Premium) by <strong>Kenmi</strong> (kenmi-art.itch.io)</div>
+          <div><strong>UI & Pixel Font:</strong> Ninja Adventure by <strong>Pixel-Boy & AAA</strong> (CC0)</div>
+          <div><strong>Music:</strong> Cozy Tunes by <strong>Pizza Doggy</strong> · cute/cozy music pack 2 &amp; cozy winter music by <strong>1144ghost on itch.io</strong> · Bloom by <strong>Purrple Cat</strong></div>
+          <div><strong>Sound Effects:</strong> RPG Essentials SFX by <strong>Leohpaz</strong> · Cozy SFX by <strong>Pizza Doggy</strong></div>
+          <div><strong>Rain Ambience:</strong> Ylmir &amp; alxl on OpenGameArt (CC0)</div>
+          <div><strong>Engine & Networking:</strong> Phaser 4 &amp; Colyseus (MIT)</div>
+        </div>
+      `;
+    }
+
+    this.modalHost.innerHTML = `
+      <div class="modal-backdrop" id="modal-bg">
+        <div class="pixel-panel modal-box" style="max-width:560px;">
+          <div class="modal-header">
+            <h2>⚙️ Menu & Settings</h2>
+            <button class="pixel-btn small secondary" id="modal-close">✕</button>
+          </div>
+          <div class="modal-tabs">
+            <button class="pixel-btn small ${tab === "audio" ? "green" : "secondary"}" data-mtab="audio">Audio</button>
+            <button class="pixel-btn small ${tab === "controls" ? "green" : "secondary"}" data-mtab="controls">Controls</button>
+            ${this.inGame ? `<button class="pixel-btn small ${tab === "save" ? "green" : "secondary"}" data-mtab="save">Save Backup</button>` : ""}
+            <button class="pixel-btn small ${tab === "credits" ? "green" : "secondary"}" data-mtab="credits">Credits</button>
+          </div>
+          <div class="modal-body">${bodyHtml}</div>
+        </div>
+      </div>
+    `;
+
+    this.bindModalClose();
+    this.modalHost.querySelectorAll<HTMLButtonElement>("[data-mtab]").forEach((b) => {
+      b.addEventListener("click", () => {
+        audioManager.playSfx("ui_hover", 0.5);
+        this.setModal({ type: "settings", tab: b.dataset.mtab as "audio" | "controls" | "save" | "credits" });
+      });
+    });
+
+    this.modalHost.querySelector<HTMLInputElement>("#vol-master")?.addEventListener("input", (e) => {
+      audioManager.setSettings({ master: Number((e.target as HTMLInputElement).value) / 100 });
+    });
+    this.modalHost.querySelector<HTMLInputElement>("#vol-music")?.addEventListener("input", (e) => {
+      audioManager.setSettings({ music: Number((e.target as HTMLInputElement).value) / 100 });
+    });
+    this.modalHost.querySelector<HTMLInputElement>("#vol-sfx")?.addEventListener("input", (e) => {
+      audioManager.setSettings({ sfx: Number((e.target as HTMLInputElement).value) / 100 });
+    });
+    this.modalHost.querySelector("#btn-mute-all")?.addEventListener("click", () => {
+      audioManager.setSettings({ muted: !audioManager.settings.muted });
+      this.renderModal();
+    });
+    this.modalHost.querySelector("#btn-export-save")?.addEventListener("click", () => {
+      this.net.sendExportSave();
+    });
+    this.modalHost.querySelector<HTMLInputElement>("#inp-import-save")?.addEventListener("change", async (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        this.net.sendImportSave(parsed);
+        this.setModal({ type: "none" });
+      } catch {
+        this.showToast("Could not read save file!", "error");
+      }
+    });
+  }
+
+  private bindModalClose(): void {
+    this.modalHost.querySelector("#modal-close")?.addEventListener("click", () => {
+      audioManager.playSfx("menu_close", 0.55);
+      this.setModal({ type: "none" });
+    });
+    this.modalHost.querySelector("#modal-bg")?.addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) {
+        audioManager.playSfx("menu_close", 0.55);
+        this.setModal({ type: "none" });
+      }
+    });
+  }
+
+  private esc(s: string): string {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+}

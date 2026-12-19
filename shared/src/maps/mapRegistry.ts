@@ -1,0 +1,94 @@
+import type { ZoneId } from "../types.ts";
+import type { FootstepSurface, MapDef, RectTiles, WarpPoint } from "./types.ts";
+import { createFarmMap } from "./farmMap.ts";
+import { createFarmhouseMap } from "./farmhouseMap.ts";
+import { createTownMap } from "./townMap.ts";
+import { createBeachMap } from "./beachMap.ts";
+
+export const MAPS: Record<ZoneId, MapDef> = {
+  farm: createFarmMap(),
+  farmhouse: createFarmhouseMap(),
+  town: createTownMap(),
+  beach: createBeachMap(),
+};
+
+function pointInRect(tx: number, ty: number, r: RectTiles): boolean {
+  return tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + r.h;
+}
+
+export function isInBounds(zone: ZoneId, tx: number, ty: number): boolean {
+  const m = MAPS[zone];
+  return tx >= 0 && ty >= 0 && tx < m.width && ty < m.height;
+}
+
+export function isStaticSolidTile(zone: ZoneId, tx: number, ty: number): boolean {
+  const m = MAPS[zone];
+  if (!isInBounds(zone, tx, ty)) return true;
+
+  const base = m.tiles[ty][tx];
+  if (base === "water" || base === "wall" || base === "cliff") return true;
+
+  for (const b of m.buildings) {
+    // Allow stepping into door warp tiles
+    if (pointInRect(tx, ty, b.solid)) {
+      const isDoorWarp = m.warps.some((w) => w.isDoor && pointInRect(tx, ty, w.rect));
+      if (!isDoorWarp) return true;
+    }
+  }
+
+  for (const p of m.props) {
+    if (p.solid && p.tx === tx && p.ty === ty) return true;
+  }
+
+  for (const n of m.npcs) {
+    if (n.tx === tx && n.ty === ty) return true;
+  }
+
+  return false;
+}
+
+export function isWaterTile(zone: ZoneId, tx: number, ty: number): boolean {
+  if (!isInBounds(zone, tx, ty)) return false;
+  return MAPS[zone].tiles[ty][tx] === "water";
+}
+
+export function isFarmableTile(zone: ZoneId, tx: number, ty: number): boolean {
+  if (zone !== "farm") return false;
+  const m = MAPS.farm;
+  if (!isInBounds("farm", tx, ty)) return false;
+  if (m.tiles[ty][tx] !== "grass") return false;
+  if (isStaticSolidTile("farm", tx, ty)) return false;
+  return m.farmableRects.some((r) => pointInRect(tx, ty, r));
+}
+
+export function findWarpAt(zone: ZoneId, tx: number, ty: number): WarpPoint | undefined {
+  return MAPS[zone].warps.find((w) => pointInRect(tx, ty, w.rect));
+}
+
+export function getSurfaceAt(zone: ZoneId, tx: number, ty: number): FootstepSurface {
+  if (!isInBounds(zone, tx, ty)) return "grass";
+  const tile = MAPS[zone].tiles[ty][tx];
+  switch (tile) {
+    case "cobble":
+    case "pavement":
+    case "bridge_stone":
+      return "stone";
+    case "wood_floor":
+    case "bridge_wood":
+    case "deck":
+      return "wood";
+    case "water":
+      return "water";
+    default:
+      return "grass";
+  }
+}
+
+export function hasAdjacentWater(zone: ZoneId, tx: number, ty: number): boolean {
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (isWaterTile(zone, tx + dx, ty + dy)) return true;
+    }
+  }
+  return false;
+}

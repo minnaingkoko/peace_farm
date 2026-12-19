@@ -1,0 +1,295 @@
+import { Client, Callbacks, type Room } from "@colyseus/sdk";
+import type {
+  Appearance,
+  ChatBroadcast,
+  DaySummaryPayload,
+  EffectBroadcast,
+  Facing,
+  FishingBiteOffer,
+} from "@farm/shared";
+
+const PLAYER_ID_KEY = "meadowbrook_player_id";
+const PROFILE_KEY = "meadowbrook_profile";
+
+export interface SavedLocalProfile {
+  name: string;
+  appearance: Appearance;
+  lastRoomCode?: string;
+}
+
+export function getOrCreatePlayerId(): string {
+  // Prefer sessionStorage so two tabs on the same browser get distinct identities for local co-op testing,
+  // while a normal single-tab refresh preserves the player's identity!
+  let id = sessionStorage.getItem(PLAYER_ID_KEY);
+  if (!id) {
+    id =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    sessionStorage.setItem(PLAYER_ID_KEY, id);
+  }
+  return id;
+}
+
+export function loadLocalProfile(): SavedLocalProfile | null {
+  try {
+    const raw = localStorage.getItem(PROFILE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as SavedLocalProfile;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLocalProfile(profile: SavedLocalProfile): void {
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getServerBaseUrl(): string {
+  // In Vite dev (:5173), connect directly to Colyseus (:2567) so WS upgrades always succeed cleanly.
+  if (import.meta.env.DEV) {
+    return `${window.location.protocol}//${window.location.hostname}:2567`;
+  }
+  return window.location.origin;
+}
+
+export function getWsEndpoint(): string {
+  const base = getServerBaseUrl();
+  return base.replace(/^http/, "ws");
+}
+
+export class NetworkManager {
+  private client: Client;
+  public room: Room<any> | null = null;
+  public callbacks: ReturnType<typeof Callbacks.get<any>> | null = null;
+
+  public onEffect?: (fx: EffectBroadcast) => void;
+  public onChat?: (msg: ChatBroadcast) => void;
+  public onToast?: (toast: { text: string; kind: "info" | "error" | "good" }) => void;
+  public onOpenChest?: (chestId: string) => void;
+  public onOpenShop?: (info: { npcId: string; role: string; name: string; greeting: string }) => void;
+  public onFishOffer?: (offer: FishingBiteOffer) => void;
+  public onDaySummary?: (summary: DaySummaryPayload) => void;
+  public onDayStarted?: (info: { day: number; season: string; year: number; weather: string }) => void;
+  public onSaveExport?: (data: unknown) => void;
+  public onDisconnected?: (code: number) => void;
+
+  constructor() {
+    this.client = new Client(getWsEndpoint());
+  }
+
+  public async checkRoom(code: string): Promise<{ exists: boolean; live: boolean; saved: boolean; roomCode?: string }> {
+    const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!clean) return { exists: false, live: false, saved: false };
+    const res = await fetch(`${getServerBaseUrl()}/api/rooms/${encodeURIComponent(clean)}`);
+    if (!res.ok) return { exists: false, live: false, saved: false };
+    return res.json();
+  }
+
+  public async hostFarm(opts: {
+    farmName: string;
+    name: string;
+    appearance: Appearance;
+    roomCode?: string;
+  }): Promise<Room<any>> {
+    const code = (opts.roomCode || this.generateLocalCode()).toUpperCase().replace(/[^A-Z0-9]/g, "");
+    return this.connectToFarm({
+      roomCode: code,
+      farmName: opts.farmName,
+      name: opts.name,
+      appearance: opts.appearance,
+    });
+  }
+
+  public async joinFarm(opts: {
+    roomCode: string;
+    name: string;
+    appearance: Appearance;
+  }): Promise<Room<any>> {
+    const clean = opts.roomCode.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const status = await this.checkRoom(clean);
+    if (!status.exists) {
+      throw new Error(`No farm found with code "${clean}". Double-check the code or Host a new farm!`);
+    }
+    return this.connectToFarm({
+      roomCode: clean,
+      name: opts.name,
+      appearance: opts.appearance,
+    });
+  }
+
+  private async connectToFarm(opts: {
+    roomCode: string;
+    farmName?: string;
+    name: string;
+    appearance: Appearance;
+  }): Promise<Room<any>> {
+    if (this.room) {
+      try {
+        await this.room.leave();
+      } catch {
+        // ignore
+      }
+    }
+
+    const playerId = getOrCreatePlayerId();
+    const room = await this.client.joinOrCreate("farm", {
+      roomCode: opts.roomCode,
+      farmName: opts.farmName,
+      playerId,
+      name: opts.name,
+      appearance: opts.appearance,
+    });
+
+    this.room = room;
+    this.callbacks = Callbacks.get(room);
+
+    saveLocalProfile({
+      name: opts.name,
+      appearance: opts.appearance,
+      lastRoomCode: opts.roomCode,
+    });
+
+    // Update URL share parameter without reloading
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("farm", opts.roomCode);
+      window.history.replaceState({}, "", url.toString());
+    } catch {
+      // ignore
+    }
+
+    room.onMessage("effect", (fx: EffectBroadcast) => this.onEffect?.(fx));
+    room.onMessage("chat", (msg: ChatBroadcast) => this.onChat?.(msg));
+    room.onMessage("toast", (t: { text: string; kind: "info" | "error" | "good" }) => this.onToast?.(t));
+    room.onMessage("open_chest", (d: { chestId: string }) => this.onOpenChest?.(d.chestId));
+    room.onMessage("open_shop", (d: { npcId: string; role: string; name: string; greeting: string }) =>
+      this.onOpenShop?.(d)
+    );
+    room.onMessage("fish_offer", (offer: FishingBiteOffer) => this.onFishOffer?.(offer));
+    room.onMessage("day_summary", (summary: DaySummaryPayload) => this.onDaySummary?.(summary));
+    room.onMessage("day_started", (info: any) => this.onDayStarted?.(info));
+    room.onMessage("save_export", (data: unknown) => this.onSaveExport?.(data));
+    room.onLeave((code) => this.onDisconnected?.(code));
+
+    return room;
+  }
+
+  public get sessionId(): string {
+    return this.room?.sessionId || "";
+  }
+
+  public get state(): any {
+    return this.room?.state;
+  }
+
+  public get localPlayer(): any {
+    if (!this.room?.state?.players) return null;
+    return this.room.state.players.get(this.room.sessionId) || null;
+  }
+
+  public sendMove(zone: string, x: number, y: number, facing: Facing, moving: boolean): void {
+    this.room?.send("move", { zone, x, y, facing, moving });
+  }
+
+  public sendWarp(warpId: string): void {
+    this.room?.send("warp", { warpId });
+  }
+
+  public sendSelectSlot(slot: number): void {
+    this.room?.send("select_slot", { slot });
+  }
+
+  public sendUseItem(tx: number, ty: number, facing: Facing): void {
+    this.room?.send("use_item", { tx, ty, facing });
+  }
+
+  public sendInteract(tx: number, ty: number): void {
+    this.room?.send("interact", { tx, ty });
+  }
+
+  public sendPickup(dropId: string): void {
+    this.room?.send("pickup", { dropId });
+  }
+
+  public sendInvMove(from: number, to: number): void {
+    this.room?.send("inv_move", { from, to });
+  }
+
+  public sendInvSplit(slot: number): void {
+    this.room?.send("inv_split", { slot });
+  }
+
+  public sendChestTransfer(
+    chestId: string,
+    from: "player" | "chest",
+    fromIdx: number,
+    to: "player" | "chest",
+    toIdx: number
+  ): void {
+    this.room?.send("chest_transfer", { chestId, from, fromIdx, to, toIdx });
+  }
+
+  public sendCraft(recipeId: string): void {
+    this.room?.send("craft", { recipeId });
+  }
+
+  public sendShopBuy(itemId: string, qty = 1): void {
+    this.room?.send("shop_buy", { itemId, qty });
+  }
+
+  public sendShopSell(slotIndex: number, qty?: number, bonusFish = false): void {
+    this.room?.send("shop_sell", { slotIndex, qty, bonusFish });
+  }
+
+  public sendUpgradeTool(): void {
+    this.room?.send("upgrade_tool", {});
+  }
+
+  public sendBuyAnimal(kind: "chicken" | "cow" | "sheep"): void {
+    this.room?.send("buy_animal", { kind });
+  }
+
+  public sendFishCast(tx: number, ty: number): void {
+    this.room?.send("fish_cast", { tx, ty });
+  }
+
+  public sendFishResolve(success: boolean): void {
+    this.room?.send("fish_resolve", { success });
+  }
+
+  public sendBedToggle(): void {
+    this.room?.send("bed_toggle", {});
+  }
+
+  public sendDaySummaryReady(): void {
+    this.room?.send("day_summary_ready", {});
+  }
+
+  public sendChat(text: string): void {
+    this.room?.send("chat", { text });
+  }
+
+  public sendEmote(emote: string): void {
+    this.room?.send("emote", { emote });
+  }
+
+  public sendExportSave(): void {
+    this.room?.send("export_save", {});
+  }
+
+  public sendImportSave(data: unknown): void {
+    this.room?.send("import_save", data);
+  }
+
+  private generateLocalCode(): string {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let out = "";
+    for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+}

@@ -1,0 +1,81 @@
+import Phaser from "phaser";
+import "./ui/styles.css";
+import { BootScene } from "./game/scenes/BootScene.ts";
+import { TitleScene } from "./game/scenes/TitleScene.ts";
+import { WorldScene } from "./game/scenes/WorldScene.ts";
+import { NetworkManager } from "./net/NetworkManager.ts";
+import { LobbyModal } from "./ui/LobbyModal.ts";
+import { HudManager } from "./ui/HudManager.ts";
+
+async function bootstrap(): Promise<void> {
+  try {
+    await document.fonts.ready;
+  } catch {
+    // fallback if fonts API unavailable
+  }
+
+  const gameRoot = document.getElementById("game-root")!;
+  const hudRoot = document.getElementById("hud-root")!;
+
+  const game = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent: gameRoot,
+    width: window.innerWidth,
+    height: window.innerHeight,
+    backgroundColor: "#1b2820",
+    pixelArt: true,
+    roundPixels: true,
+    antialias: false,
+    scale: {
+      mode: Phaser.Scale.RESIZE,
+      autoCenter: Phaser.Scale.CENTER_BOTH,
+    },
+    scene: [BootScene, TitleScene, WorldScene],
+  });
+
+  const net = new NetworkManager();
+  let worldScene: WorldScene | null = null;
+
+  const hud = new HudManager(hudRoot, net, (isOpen) => {
+    if (worldScene) worldScene.isModalOpen = isOpen;
+  });
+
+  net.onChat = (msg) => hud.appendChat(msg);
+  net.onToast = (t) => hud.showToast(t.text, t.kind);
+  net.onOpenChest = (chestId) => hud.openChest(chestId);
+  net.onOpenShop = (info) => hud.openShop(info);
+  net.onSaveExport = (data) => hud.downloadExportedSave(data);
+  net.onDisconnected = () => {
+    hud.showToast("Disconnected from farm server. Refresh to reconnect!", "error");
+  };
+
+  // Show Lobby once BootScene finishes loading Cute Fantasy assets
+  window.addEventListener(
+    "meadowbrook:assets-ready",
+    () => {
+      new LobbyModal(
+        hudRoot,
+        net,
+        () => {
+          game.scene.stop("TitleScene");
+          game.scene.start("WorldScene", {
+            net,
+            hudRoot,
+            onHudRefresh: () => hud.scheduleRefresh(),
+            onDaySummaryUi: (payload: any) => hud.openDaySummary(payload),
+            onDayStartedUi: () => {
+              hud.closeDaySummary();
+              hud.scheduleRefresh();
+            },
+          });
+          worldScene = game.scene.getScene("WorldScene") as WorldScene;
+          hud.enterGame();
+        },
+        () => hud.openCredits()
+      );
+    },
+    { once: true }
+  );
+}
+
+bootstrap();

@@ -1,0 +1,23 @@
+{
+  "name": "@farm/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --tsconfig tsconfig.json src/index.ts",
+    "build": "tsc -p . --noEmit",
+    "start": "tsx --tsconfig tsconfig.json src/index.ts"
+  },
+  "dependencies": {
+    "@colyseus/schema": "^5.0.53",
+    "@farm/shared": "*",
+    "colyseus": "^0.18.12",
+    "express": "^5.3.0",
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

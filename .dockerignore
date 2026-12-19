@@ -1,0 +1,7 @@
+node_modules
+assets_raw
+server/saves
+client/dist
+.git
+.DS_Store
+*.log

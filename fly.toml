@@ -1,0 +1,30 @@
+app = "meadowbrook-coop-farm"
+primary_region = "sin"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "2567"
+  SAVE_DIR = "/data/saves"
+
+[http_service]
+  internal_port = 2567
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[http_service.checks]]
+  interval = "30s"
+  timeout = "5s"
+  method = "GET"
+  path = "/healthz"
+
+[[mounts]]
+  source = "farm_saves"
+  destination = "/data/saves"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

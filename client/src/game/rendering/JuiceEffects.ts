@@ -1,0 +1,250 @@
+import Phaser from "phaser";
+import { getItemDef, TILE_SIZE, type EffectBroadcast } from "@farm/shared";
+import { audioManager } from "../../audio/AudioManager.ts";
+
+export class JuiceEffects {
+  private scene: Phaser.Scene;
+  private fadeOverlay: Phaser.GameObjects.Rectangle;
+  private irisGraphics: Phaser.GameObjects.Graphics;
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+    this.fadeOverlay = scene.add
+      .rectangle(0, 0, 2000, 2000, 0x0d1218, 0)
+      .setOrigin(0, 0)
+      .setScrollFactor(0)
+      .setDepth(25000);
+    this.irisGraphics = scene.add.graphics().setScrollFactor(0).setDepth(25100);
+  }
+
+  public playDoorFade(onMidpoint: () => void): void {
+    this.fadeOverlay.setSize(this.scene.scale.width + 64, this.scene.scale.height + 64);
+    this.scene.tweens.add({
+      targets: this.fadeOverlay,
+      alpha: 1,
+      duration: 210,
+      ease: "Quad.easeIn",
+      onComplete: () => {
+        onMidpoint();
+        this.scene.tweens.add({
+          targets: this.fadeOverlay,
+          alpha: 0,
+          duration: 260,
+          ease: "Quad.easeOut",
+        });
+      },
+    });
+  }
+
+  public playIrisClose(onDone?: () => void): void {
+    const w = this.scene.scale.width;
+    const h = this.scene.scale.height;
+    const maxR = Math.hypot(w / 2, h / 2) + 40;
+    const state = { r: maxR };
+    audioManager.playSfx("sleep", 0.8, 0);
+
+    this.scene.tweens.add({
+      targets: state,
+      r: 0,
+      duration: 620,
+      ease: "Cubic.easeIn",
+      onUpdate: () => this.drawIris(state.r),
+      onComplete: () => {
+        this.fadeOverlay.setSize(w + 64, h + 64).setAlpha(1);
+        this.irisGraphics.clear();
+        onDone?.();
+      },
+    });
+  }
+
+  public playSunriseOpen(): void {
+    this.fadeOverlay.setFillStyle(0xf8d9a0, 1);
+    this.scene.tweens.add({
+      targets: this.fadeOverlay,
+      alpha: 0,
+      duration: 750,
+      ease: "Sine.easeOut",
+      onComplete: () => {
+        this.fadeOverlay.setFillStyle(0x0d1218, 0);
+      },
+    });
+  }
+
+  private drawIris(radius: number): void {
+    const w = this.scene.scale.width;
+    const h = this.scene.scale.height;
+    const cx = w / 2;
+    const cy = h / 2;
+    this.irisGraphics.clear();
+    this.irisGraphics.fillStyle(0x0c101b, 1);
+    // Draw thick ring outside radius by approximating with 4 outer rects + circular stroke ring
+    const maxR = Math.hypot(cx, cy) + 80;
+    const thickness = Math.max(0, maxR - radius);
+    if (radius <= 2) {
+      this.irisGraphics.fillRect(0, 0, w, h);
+    } else {
+      this.irisGraphics.lineStyle(thickness * 2, 0x0c101b, 1);
+      this.irisGraphics.strokeCircle(cx, cy, radius + thickness);
+    }
+  }
+
+  public spawnBurst(x: number, y: number, color: number, count = 8, speed = 42): void {
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+      const dist = speed * (0.4 + Math.random() * 0.7);
+      const p = this.scene.add.rectangle(x, y, 2.5, 2.5, color).setDepth(16000);
+      this.scene.tweens.add({
+        targets: p,
+        x: x + Math.cos(ang) * dist,
+        y: y + Math.sin(ang) * dist - 6,
+        alpha: 0,
+        scale: 0.3,
+        duration: 260 + Math.random() * 140,
+        ease: "Quad.easeOut",
+        onComplete: () => p.destroy(),
+      });
+    }
+  }
+
+  public spawnFloatText(x: number, y: number, text: string, color = "#fff6d6"): void {
+    const txt = this.scene.add
+      .text(x, y - 6, text, {
+        fontFamily: "PixelFont, monospace",
+        fontSize: "9px",
+        color,
+        stroke: "#1d140e",
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5)
+      .setResolution(2)
+      .setDepth(19500);
+
+    this.scene.tweens.add({
+      targets: txt,
+      y: y - 28,
+      alpha: 0,
+      duration: 950,
+      ease: "Cubic.easeOut",
+      onComplete: () => txt.destroy(),
+    });
+  }
+
+  public playFallingTree(tx: number, ty: number, species: string): void {
+    const key = species === "birch" ? "tree_birch" : species === "spruce" ? "tree_spruce" : "tree_oak";
+    const px = tx * TILE_SIZE + 8;
+    const py = ty * TILE_SIZE + 14;
+    const dir = Math.random() < 0.5 ? -1 : 1;
+
+    const canopy = this.scene.add.sprite(px, py, key, 2).setOrigin(0.5, 0.88).setDepth(py + 40);
+    this.scene.cameras.main.shake(90, 0.0028);
+
+    this.scene.tweens.add({
+      targets: canopy,
+      angle: dir * 88,
+      x: px + dir * 18,
+      duration: 580,
+      ease: "Cubic.easeIn",
+      onComplete: () => {
+        this.spawnBurst(px + dir * 24, py - 2, 0x8dc95e, 14, 48);
+        this.spawnBurst(px + dir * 24, py, 0xa8764b, 8, 36);
+        audioManager.playSfx("hit", 0.75);
+        this.scene.tweens.add({
+          targets: canopy,
+          alpha: 0,
+          duration: 240,
+          onComplete: () => canopy.destroy(),
+        });
+      },
+    });
+  }
+
+  public handleBroadcastEffect(fx: EffectBroadcast, isLocalPlayer: boolean): void {
+    const x = fx.x ?? fx.tx * TILE_SIZE + 8;
+    const y = fx.y ?? fx.ty * TILE_SIZE + 8;
+
+    switch (fx.kind) {
+      case "till":
+        this.spawnBurst(x, y, 0x9c6943, 8, 26);
+        audioManager.playSfx("dig_earth", 0.55);
+        break;
+      case "water":
+        this.spawnBurst(x, y, 0x5bc2ff, 10, 28);
+        audioManager.playSfx("water_pour", 0.55);
+        if (fx.text) this.spawnFloatText(x, y - 6, fx.text, "#8ce0ff");
+        break;
+      case "plant":
+        this.spawnBurst(x, y, 0x96e060, 6, 20);
+        audioManager.playSfx("cozy_plant", 0.65);
+        break;
+      case "harvest": {
+        this.spawnBurst(x, y, 0xffe478, 10, 32);
+        audioManager.playSfx("cozy_pop", 0.75);
+        const item = fx.itemId ? getItemDef(fx.itemId) : undefined;
+        const label = fx.text || (item ? `+${fx.qty || 1} ${item.name}` : "+1");
+        this.spawnFloatText(x, y - 8, label, "#fff099");
+        break;
+      }
+      case "chop_hit":
+        this.spawnBurst(x, y - 6, 0xbd8451, 8, 30);
+        this.spawnBurst(x, y - 14, 0x6ec254, 5, 28);
+        if (isLocalPlayer) this.scene.cameras.main.shake(60, 0.0018);
+        audioManager.playSfx("hit", 0.65);
+        break;
+      case "tree_fall":
+        this.playFallingTree(fx.tx, fx.ty, fx.variant || "oak");
+        audioManager.playSfx("slash", 0.65);
+        break;
+      case "mine_hit":
+        this.spawnBurst(x, y, 0xbec9d6, 8, 32);
+        if (isLocalPlayer) this.scene.cameras.main.shake(60, 0.0018);
+        audioManager.playSfx("rock_hit", 0.6);
+        break;
+      case "rock_break":
+        this.spawnBurst(x, y, 0xd0d8e0, 14, 42);
+        if (fx.variant === "copper_rock") this.spawnBurst(x, y, 0xe88d4f, 8, 36);
+        if (fx.variant === "gold_rock") this.spawnBurst(x, y, 0xffd740, 10, 38);
+        this.scene.cameras.main.shake(80, 0.0025);
+        audioManager.playSfx("rock_hit", 0.8);
+        break;
+      case "pet":
+        this.spawnBurst(x, y - 6, 0xff7da0, 8, 26);
+        this.spawnFloatText(x, y - 10, fx.text || "❤️", "#ff9bb6");
+        audioManager.playSfx("cozy_pet", 0.7);
+        break;
+      case "pickup": {
+        audioManager.playSfx("cozy_pickup", 0.6);
+        const item = fx.itemId ? getItemDef(fx.itemId) : undefined;
+        if (item) this.spawnFloatText(x, y - 4, `+${fx.qty || 1} ${item.name}`, "#e9ffd9");
+        break;
+      }
+      case "craft":
+        this.spawnBurst(x, y - 6, 0x9cf0ff, 12, 34);
+        audioManager.playSfx("cozy_craft", 0.75);
+        break;
+      case "ship":
+        this.spawnBurst(x, y - 6, 0xffe066, 10, 30);
+        this.spawnFloatText(x, y - 10, fx.text || "Shipped!", "#ffe066");
+        audioManager.playSfx("cozy_coin", 0.75);
+        break;
+      case "fish_catch":
+        this.spawnBurst(x, y - 8, 0x7ae2ff, 16, 44);
+        this.spawnFloatText(x, y - 14, `🎣 ${fx.text || "Fish!"}`, "#9cf0ff");
+        audioManager.playSfx("levelup", 0.75, 0);
+        break;
+      case "eat":
+        this.spawnBurst(x, y - 6, 0x86f07f, 10, 28);
+        this.spawnFloatText(x, y - 12, fx.text || "+Energy", "#9ef794");
+        audioManager.playSfx("eat_heal", 0.7);
+        break;
+      case "place":
+        this.spawnBurst(x, y, 0xdec59a, 6, 22);
+        audioManager.playSfx("equip", 0.6);
+        break;
+    }
+  }
+
+  public destroy(): void {
+    this.fadeOverlay.destroy();
+    this.irisGraphics.destroy();
+  }
+}
