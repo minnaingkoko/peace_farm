@@ -160,8 +160,15 @@ export function spawnDailyForageables(state: FarmRoomState, initial = false): vo
     if (MAPS.farm.tiles[ty][tx] !== "grass") continue;
     if (state.tilledTiles.has(`${tx},${ty}`)) continue;
     if (hasObjectAt(state, "farm", tx, ty)) continue;
-    // Keep away from immediate farmhouse porch
+    // Keep away from immediate farmhouse porch and directly behind tall tree canopies
     if (tx >= 5 && tx <= 15 && ty >= 8 && ty <= 13) continue;
+    let behindTree = false;
+    state.worldObjects.forEach((o) => {
+      if (o.zone === "farm" && o.kind.startsWith("tree_") && Math.abs(o.tx - tx) <= 1 && o.ty >= ty && o.ty <= ty + 2) {
+        behindTree = true;
+      }
+    });
+    if (behindTree) continue;
 
     const obj = new WorldObjectState();
     obj.id = nextObjId("forage");

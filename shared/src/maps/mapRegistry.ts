@@ -28,16 +28,23 @@ export function isStaticSolidTile(zone: ZoneId, tx: number, ty: number): boolean
   const base = m.tiles[ty][tx];
   if (base === "water" || base === "wall" || base === "cliff") return true;
 
+  const isDoorWarp = m.warps.some((w) => w.isDoor && pointInRect(tx, ty, w.rect));
+
   for (const b of m.buildings) {
-    // Allow stepping into door warp tiles
-    if (pointInRect(tx, ty, b.solid)) {
-      const isDoorWarp = m.warps.some((w) => w.isDoor && pointInRect(tx, ty, w.rect));
-      if (!isDoorWarp) return true;
+    for (const r of b.solidRects) {
+      if (pointInRect(tx, ty, r)) {
+        if (!isDoorWarp) return true;
+      }
     }
   }
 
   for (const p of m.props) {
-    if (p.solid && p.tx === tx && p.ty === ty) return true;
+    if (!p.solid) continue;
+    const sw = p.solidW ?? 1;
+    const sh = p.solidH ?? 1;
+    if (tx >= p.tx && tx < p.tx + sw && ty >= p.ty && ty < p.ty + sh) {
+      return true;
+    }
   }
 
   for (const n of m.npcs) {

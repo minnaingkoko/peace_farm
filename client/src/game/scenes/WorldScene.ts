@@ -43,7 +43,7 @@ interface WorldObjVisual {
 
 interface AnimalVisual {
   sprite: Phaser.GameObjects.Sprite;
-  produceIcon: Phaser.GameObjects.Text;
+  produceBadge: Phaser.GameObjects.Container;
   targetX: number;
   targetY: number;
   kind: string;
@@ -411,7 +411,7 @@ export class WorldScene extends Phaser.Scene {
       const v = this.animals.get(id);
       if (v) {
         v.sprite.destroy();
-        v.produceIcon.destroy();
+        v.produceBadge.destroy();
         this.animals.delete(id);
       }
     });
@@ -508,7 +508,7 @@ export class WorldScene extends Phaser.Scene {
 
     this.animals.forEach((a) => {
       a.sprite.destroy();
-      a.produceIcon.destroy();
+      a.produceBadge.destroy();
     });
     this.animals.clear();
 
@@ -534,7 +534,7 @@ export class WorldScene extends Phaser.Scene {
         .setDepth(py)
         .play(animKey);
       const lbl = this.add
-        .text(px, py - 24, npc.name, {
+        .text(px, py - 24, npc.name.replace(/ /g, "  "), {
           fontFamily: "PixelFont, monospace",
           fontSize: "8px",
           color: "#ffe799",
@@ -653,12 +653,11 @@ export class WorldScene extends Phaser.Scene {
     }
 
     if (stage >= 3 && !cv.ripeGlow) {
-      cv.ripeGlow = this.add.circle(px, py - 14, 2.2, 0xfff08a, 0.9).setDepth(py + 1);
+      cv.ripeGlow = this.add.circle(px + 4, py - 12, 1.5, 0xfff5a8, 0.85).setDepth(py + 1);
       this.tweens.add({
         targets: cv.ripeGlow,
-        y: py - 18,
-        alpha: 0.35,
-        duration: 750,
+        alpha: 0.25,
+        duration: 900,
         yoyo: true,
         repeat: -1,
       });
@@ -714,17 +713,17 @@ export class WorldScene extends Phaser.Scene {
       const col = obj.kind === "rock" ? 2 : 1;
       sp = this.add.sprite(px, py - 2, "ores_sheet", row * 8 + col).setOrigin(0.5, 0.75).setDepth(depth);
     } else if (obj.kind === "forage") {
-      const def = getItemDef(obj.itemId);
-      const tex =
-        def?.icon.sheet === "food"
-          ? "icon_food"
-          : def?.icon.sheet === "other"
-          ? "icon_other"
-          : "icon_resources";
-      const cols = def?.icon.sheet === "food" ? 8 : def?.icon.sheet === "other" ? 5 : 6;
-      const frame = (def?.icon.row ?? 0) * cols + (def?.icon.col ?? 0);
-      sp = this.add.sprite(px, py - 5, tex, frame).setOrigin(0.5, 0.7).setDepth(depth);
-      this.tweens.add({ targets: sp, y: py - 8, duration: 1100, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+      // Grounded, natural world forage sprites resting firmly on the ground (no floaty bobbing!)
+      if (obj.itemId === "forage_mushroom") {
+        sp = this.add.sprite(px, py - 3, "outdoor_decor", 27).setOrigin(0.5, 0.8).setDepth(depth);
+      } else if (obj.itemId === "forage_flower") {
+        sp = this.add.sprite(px, py - 3, "outdoor_decor", 12).setOrigin(0.5, 0.8).setDepth(depth);
+      } else if (obj.itemId === "forage_berry") {
+        sp = this.add.sprite(px, py - 4, "icon_food", 69).setOrigin(0.5, 0.8).setScale(0.75).setDepth(depth);
+      } else {
+        // Beach sea crystal resting on the sand
+        sp = this.add.sprite(px, py - 4, "icon_resources", 4).setOrigin(0.5, 0.8).setScale(0.75).setDepth(depth);
+      }
     } else if (obj.kind === "wood_fence") {
       sp = this.add.sprite(px, py - 6, "fences_sheet", 12).setDepth(depth);
     } else if (obj.kind === "stone_path") {
@@ -774,17 +773,17 @@ export class WorldScene extends Phaser.Scene {
       const vIdx = ((ani.variant || 1) % (kind === "chicken" ? 3 : 2)) + 1;
       const texKey = `ani_${kind}_${vIdx}`;
       const sp = this.add.sprite(ani.x, ani.y, texKey, 0).setOrigin(0.5, 0.72).setDepth(ani.y);
+      // Crisp grounded pixel-art produce badge (real Cute Fantasy egg/milk/wool icon, no floaty emoji!)
+      const iconFrame = kind === "chicken" ? 14 : kind === "cow" ? 7 : 6;
+      const pillBg = this.add.rectangle(0, 0, 13, 13, 0xfff6dc, 0.94).setStrokeStyle(1, 0x3b2213);
+      const iconSp = this.add.image(0, 0, "icon_food", iconFrame).setScale(0.66);
       const badge = this.add
-        .text(ani.x, ani.y - 16, kind === "chicken" ? "🥚" : kind === "cow" ? "🥛" : "🧶", {
-          fontSize: "10px",
-        })
-        .setOrigin(0.5, 1)
-        .setResolution(2)
+        .container(ani.x + 9, ani.y - 11, [pillBg, iconSp])
         .setDepth(ani.y + 10)
         .setVisible(!!ani.hasProduce);
       v = {
         sprite: sp,
-        produceIcon: badge,
+        produceBadge: badge,
         targetX: ani.x,
         targetY: ani.y,
         kind,
@@ -798,7 +797,7 @@ export class WorldScene extends Phaser.Scene {
       v.targetY = ani.y;
       v.anim = ani.anim || "idle";
       v.facing = ani.facing || "left";
-      v.produceIcon.setVisible(!!ani.hasProduce);
+      v.produceBadge.setVisible(!!ani.hasProduce);
     }
   }
 
@@ -834,8 +833,15 @@ export class WorldScene extends Phaser.Scene {
         frame = 0;
       }
     }
-    const sp = this.add.sprite(drop.x, drop.y, tex, frame).setScale(0.75).setDepth(drop.y);
-    this.drops.set(id, { sprite: sp, baseY: drop.y, phase: Math.random() * 6, pickingUp: false });
+    const sp = this.add.sprite(drop.x, drop.y - 9, tex, frame).setScale(0.72).setDepth(drop.y);
+    // Single physical hop-and-land onto the ground (no endless floating!)
+    this.tweens.add({
+      targets: sp,
+      y: drop.y,
+      duration: 240,
+      ease: "Bounce.easeOut",
+    });
+    this.drops.set(id, { sprite: sp, baseY: drop.y, phase: 0, pickingUp: false });
   }
 
   // ==================== UPDATE LOOP ====================
@@ -858,8 +864,8 @@ export class WorldScene extends Phaser.Scene {
       a.sprite.y += (a.targetY - a.sprite.y) * alpha;
       a.sprite.setDepth(a.sprite.y);
       a.sprite.setFlipX(a.facing === "right");
-      a.produceIcon.setPosition(a.sprite.x, a.sprite.y - 16 + Math.sin(time * 0.005) * 2);
-      a.produceIcon.setDepth(a.sprite.y + 5);
+      a.produceBadge.setPosition(a.sprite.x + 9, a.sprite.y - 11);
+      a.produceBadge.setDepth(a.sprite.y + 5);
 
       a.animElapsed += delta;
       // Verified rows for Chicken_01 (8 cols): 0=idle(2f), 1=walk(6f), 2=eat(8f), 6=sleep(8f)
@@ -891,14 +897,14 @@ export class WorldScene extends Phaser.Scene {
           d.pickingUp = true;
           this.net.sendPickup(id);
         }
-      } else {
-        d.sprite.y = d.baseY + Math.sin(time * 0.004 + d.phase) * 2.5;
       }
       d.sprite.setDepth(d.sprite.y);
     });
 
     this.updateCursorAndPrompts();
-    this.lighting.update(time, delta, this.net.state?.minutesOfDay ?? 480);
+    const mins = this.net.state?.minutesOfDay ?? 480;
+    this.mapRenderer.updateInteriorWindows(mins);
+    this.lighting.update(time, delta, mins);
   }
 
   private updateLocalMovement(dt: number, deltaMs: number): void {
@@ -1092,7 +1098,7 @@ export class WorldScene extends Phaser.Scene {
     });
 
     if (nearestLabel) {
-      this.promptText.setText(nearestLabel).setPosition(nearestX, nearestY).setVisible(true);
+      this.promptText.setText(nearestLabel.replace(/ /g, "  ")).setPosition(nearestX, nearestY).setVisible(true);
     } else {
       this.promptText.setVisible(false);
     }

@@ -30,11 +30,8 @@ export function createBeachMap(): MapDef {
   fillRect(tiles, 0, 0, width, 4, "grass");
   fillRect(tiles, 16, 0, 3, 7, "dirt");
 
-  // Rolling turquoise Ocean (south half y=14..23)
+  // Rolling turquoise Ocean with continuous animated surf shoreline (south half y=14..23)
   fillRect(tiles, 0, 14, width, 10, "water");
-  // Slight cove curves
-  fillRect(tiles, 0, 13, 6, 1, "water");
-  fillRect(tiles, 30, 13, 6, 1, "water");
 
   // Iconic Wooden Fishing Pier extending out into the ocean!
   fillRect(tiles, 16, 12, 3, 9, "deck");
@@ -46,7 +43,7 @@ export function createBeachMap(): MapDef {
       textureKey: "bldg_fisherman", // 96x112 = 6x7 tiles
       tx: 23,
       ty: 9,
-      solid: { x: 23, y: 4, w: 6, h: 6 },
+      solidRects: [{ x: 23, y: 6, w: 6, h: 4 }],
       glowOffsets: [{ dx: 3.5, dy: -2, radius: 52 }],
     },
   ];
@@ -57,10 +54,17 @@ export function createBeachMap(): MapDef {
     { kind: "lantern", tx: 19, ty: 12, solid: true },
     { kind: "lantern", tx: 14, ty: 18, solid: true },
     { kind: "lantern", tx: 20, ty: 18, solid: true },
-    { kind: "bench", tx: 11, ty: 10, solid: true },
+    { kind: "bench", tx: 10, ty: 10, solid: true, solidW: 2 },
+    { kind: "flower_barrel", tx: 22, ty: 9, variant: 4, solid: true },
+    { kind: "wood_pile", tx: 29, ty: 9, solid: true },
     { kind: "sign", tx: 19, ty: 3, solid: true, label: "North -> Meadowbrook Farm" },
+    { kind: "small_tree", tx: 3, ty: 3, variant: 0, solid: true },
+    { kind: "small_tree", tx: 32, ty: 3, variant: 1, solid: true },
+    { kind: "water_rock", tx: 7, ty: 16, variant: 0 },
+    { kind: "water_rock", tx: 28, ty: 17, variant: 0 },
     { kind: "flower", tx: 7, ty: 3, variant: 1 },
     { kind: "flower", tx: 12, ty: 3, variant: 3 },
+    { kind: "flower", tx: 27, ty: 3, variant: 0 },
   ];
 
   const npcs: MapDef["npcs"] = [
@@ -108,6 +112,7 @@ export function createBeachMap(): MapDef {
     farmableRects: [],
     animalPastureRects: {},
     buildings,
+    bridges: [],
     props,
     npcs,
     warps,

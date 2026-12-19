@@ -296,7 +296,7 @@ export class FarmRoom extends Room {
     const isNight = this.state.minutesOfDay >= 20 * 60;
     const minX = 26 * TILE_SIZE + 8;
     const maxX = 35 * TILE_SIZE + 8;
-    const minY = 15 * TILE_SIZE + 10;
+    const minY = 16 * TILE_SIZE + 6;
     const maxY = 18 * TILE_SIZE + 6;
 
     this.state.animals.forEach((ani) => {

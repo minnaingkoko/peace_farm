@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { MAPS, TILE_SIZE, type Season, type ZoneId } from "@farm/shared";
+import { MAPS, TILE_SIZE, type BaseTile, type Season, type ZoneId } from "@farm/shared";
 
 export interface GlowLight {
   x: number;
@@ -15,65 +15,53 @@ const SEASON_INDEX: Record<Season, number> = {
   winter: 4,
 };
 
-/**
- * Maps 4-bit cardinal neighbor mask (N=1, E=2, S=4, W=8) to FarmLand_Tile.png (7 cols x 8 rows)
- * Verified layout of FarmLand_Tile.png:
- *   (0,0)=0 solo circle
- *   (1..3, 0..2)=3x3 block (top-left=1, top=2, top-right=3, left=8, center=9, right=10, bl=15, b=16, br=17)
- *   (0, 1..3)=vertical strip (top=7, mid=14, bot=21)
- *   (1..3, 3)=horizontal strip (left=22, mid=23, right=24)
- */
 const FARMLAND_4BIT_FRAME: Record<number, number> = {
-  0: 0, // isolated
-  1: 21, // N only (bottom cap of vertical)
-  4: 7, // S only (top cap of vertical)
-  5: 14, // N+S vertical strip
-  2: 22, // E only (left cap of horizontal)
-  8: 24, // W only (right cap of horizontal)
-  10: 23, // E+W horizontal strip
-  6: 1, // S+E -> top-left corner
-  12: 3, // S+W -> top-right corner
-  3: 15, // N+E -> bottom-left corner
-  9: 17, // N+W -> bottom-right corner
-  14: 2, // E+S+W -> top edge
-  7: 8, // N+E+S -> left edge
-  13: 10, // N+S+W -> right edge
-  11: 16, // N+E+W -> bottom edge
-  15: 9, // N+E+S+W -> center
+  0: 0,
+  1: 21,
+  4: 7,
+  5: 14,
+  2: 22,
+  8: 24,
+  10: 23,
+  6: 1,
+  12: 3,
+  3: 15,
+  9: 17,
+  14: 2,
+  7: 8,
+  13: 10,
+  11: 16,
+  15: 9,
 };
 
-/**
- * 4-bit cardinal mask (N=1, E=2, S=4, W=8) for Fences.png (4x4 grid of 16x16):
- *   Col 0: (0,0)=top-end(S), (0,1)=vert(N+S), (0,2)=bot-end(N), (0,3)=post(solo)
- *   Row 0 cols 1..3: (1,0)=left-end(E), (2,0)=horiz(E+W), (3,0)=right-end(W)
- *   Rows 1..3 cols 1..3: 3x3 box!
- *     (1,1)=S+E, (2,1)=E+S+W, (3,1)=S+W
- *     (1,2)=N+E+S, (2,2)=N+E+S+W, (3,2)=N+S+W
- *     (1,3)=N+E, (2,3)=N+E+W, (3,3)=N+W
- */
 export const FENCE_4BIT_FRAME: Record<number, number> = {
-  0: 12, // solo post (0,3)
-  4: 0, // S only (0,0)
-  5: 4, // N+S (0,1)
-  1: 8, // N only (0,2)
-  2: 1, // E only (1,0)
-  10: 2, // E+W (2,0)
-  8: 3, // W only (3,0)
-  6: 5, // S+E (1,1)
-  14: 6, // E+S+W (2,1)
-  12: 7, // S+W (3,1)
-  7: 9, // N+E+S (1,2)
-  15: 10, // all 4 (2,2)
-  13: 11, // N+S+W (3,2)
-  3: 13, // N+E (1,3)
-  11: 14, // N+E+W (2,3)
-  9: 15, // N+W (3,3)
+  0: 12,
+  4: 0,
+  5: 4,
+  1: 8,
+  2: 1,
+  10: 2,
+  8: 3,
+  6: 5,
+  14: 6,
+  12: 7,
+  7: 9,
+  15: 10,
+  13: 11,
+  3: 13,
+  11: 14,
+  9: 15,
 };
+
+function isWaterLike(t: BaseTile | undefined): boolean {
+  return t === "water" || t === "bridge_wood" || t === "bridge_stone" || t === "deck";
+}
 
 export class MapRenderer {
   private scene: Phaser.Scene;
   private staticGroup: Phaser.GameObjects.GameObject[] = [];
   private farmlandSprites = new Map<string, { dry: Phaser.GameObjects.Image; wet: Phaser.GameObjects.Image }>();
+  private interiorWindows: Phaser.GameObjects.Image[] = [];
   public glowLights: GlowLight[] = [];
   public currentZone: ZoneId = "farm";
   public currentSeason: Season = "spring";
@@ -87,12 +75,26 @@ export class MapRenderer {
       obj.destroy();
     }
     this.staticGroup = [];
+    this.interiorWindows = [];
     this.farmlandSprites.forEach((pair) => {
       pair.dry.destroy();
       pair.wet.destroy();
     });
     this.farmlandSprites.clear();
     this.glowLights = [];
+  }
+
+  public updateInteriorWindows(minutesOfDay: number): void {
+    if (this.interiorWindows.length === 0) return;
+    const frame =
+      minutesOfDay >= 20 * 60 || minutesOfDay < 6 * 60
+        ? "win_night"
+        : minutesOfDay >= 17 * 60 + 30
+        ? "win_dawn"
+        : "win_day";
+    for (const w of this.interiorWindows) {
+      if (w.frame.name !== frame) w.setFrame(frame);
+    }
   }
 
   public renderZone(zone: ZoneId, season: Season): void {
@@ -105,40 +107,61 @@ export class MapRenderer {
     const isWinter = season === "winter";
     const winterTint = isWinter ? 0xd9ecff : 0xffffff;
 
-    // 1. Base terrain tiles
+    const tileAt = (x: number, y: number): BaseTile | undefined =>
+      y >= 0 && y < map.height && x >= 0 && x < map.width ? map.tiles[y][x] : undefined;
+
+    const inFarmable = (x: number, y: number) =>
+      map.farmableRects.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+
+    // 1. Base terrain tiles with REAL autotiled shorelines, cliffs, cobble, paths & cozy interior walls!
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
         const tile = map.tiles[y][x];
         const px = x * TILE_SIZE + 8;
         const py = y * TILE_SIZE + 8;
+        const hash = Math.abs((x * 73856093) ^ (y * 19349663) ^ (x * y * 83492791));
 
         if (tile === "grass") {
           const img = this.scene.add.image(px, py, `grass_mid_${sIdx}`).setDepth(0);
           if (isWinter) img.setTint(winterTint);
           this.staticGroup.push(img);
 
-          // Subtle occasional grass blades detail (deterministic pseudo-random)
-          const hash = (x * 73856093) ^ (y * 19349663);
-          if ((Math.abs(hash) % 19) === 0 && zone !== "farmhouse") {
-            const tuft = this.scene.add
-              .image(px, py, `grass_tiles_${sIdx}`, 9 * 16 + (Math.abs(hash) % 3) + 5)
-              .setDepth(1)
-              .setAlpha(0.75);
-            if (isWinter) tuft.setTint(winterTint);
-            this.staticGroup.push(tuft);
+          // Rich non-flat meadow texture: tiny blossom clusters, clover tufts, swaying grass!
+          if (!map.isIndoor) {
+            const farmPlot = inFarmable(x, y);
+            const mod = hash % 100;
+            if (!farmPlot && mod < 9) {
+              // Tiny wildflowers from Outdoor_Decor rows 0..2 cols 0..5
+              const fRow = hash % 3;
+              const fCol = (hash >> 3) % 6;
+              const fl = this.scene.add.image(px, py, "outdoor_decor", fRow * 9 + fCol).setDepth(1);
+              if (isWinter) fl.setAlpha(0.35);
+              this.staticGroup.push(fl);
+            } else if (!farmPlot && mod >= 9 && mod < 16) {
+              // Swaying grass blade tuft!
+              const g = this.scene.add.sprite(px, py, "anim_grass_1").play("grass_sway_1").setDepth(1);
+              if (isWinter) g.setTint(winterTint);
+              this.staticGroup.push(g);
+            } else if (mod >= 16 && mod < (farmPlot ? 21 : 27)) {
+              // Soft grass texture blade from Grass_Tiles
+              const tuft = this.scene.add
+                .image(px, py, `grass_tiles_${sIdx}`, 9 * 16 + (hash % 3) + 5)
+                .setDepth(1)
+                .setAlpha(0.75);
+              if (isWinter) tuft.setTint(winterTint);
+              this.staticGroup.push(tuft);
+            }
           }
         } else if (tile === "dirt") {
           const img = this.scene.add.image(px, py, "path_mid").setDepth(0);
           if (isWinter) img.setTint(0xe8edf5);
           this.staticGroup.push(img);
 
-          // Organic curved grass edges where dirt meets grass (using Grass_Tiles_1..4 transparent-center row 0..2 cols 0..2)
-          const isG = (gx: number, gy: number) =>
-            gy >= 0 && gy < map.height && gx >= 0 && gx < map.width && map.tiles[gy][gx] === "grass";
-          const gN = isG(x, y - 1);
-          const gS = isG(x, y + 1);
-          const gW = isG(x - 1, y);
-          const gE = isG(x + 1, y);
+          // Curved organic grass borders + inner corners where dirt meets grass
+          const gN = tileAt(x, y - 1) === "grass";
+          const gS = tileAt(x, y + 1) === "grass";
+          const gW = tileAt(x - 1, y) === "grass";
+          const gE = tileAt(x + 1, y) === "grass";
           const addEdge = (frame: number) => {
             const e = this.scene.add.image(px, py, `grass_tiles_${sIdx}`, frame).setDepth(1);
             if (isWinter) e.setTint(winterTint);
@@ -154,71 +177,239 @@ export class MapRenderer {
             if (gW) addEdge(16);
             if (gE) addEdge(18);
           }
+          // Transparent-background diagonal inner grass corners (smooth road T-junctions & bends!)
+          if (!gS && !gE && tileAt(x + 1, y + 1) === "grass") addEdge(48);
+          if (!gS && !gW && tileAt(x - 1, y + 1) === "grass") addEdge(49);
+          if (!gN && !gE && tileAt(x + 1, y - 1) === "grass") addEdge(64);
+          if (!gN && !gW && tileAt(x - 1, y - 1) === "grass") addEdge(65);
 
-          // Occasional tiny pebbles on dirt road (only on interior dirt tiles, below grass border)
-          const hash = (x * 19349663) ^ (y * 83492791);
-          if (!gN && !gS && !gW && !gE && Math.abs(hash) % 13 === 0) {
-            const dec = this.scene.add.image(px, py, "path_decor", Math.abs(hash) % 3).setDepth(0.5).setAlpha(0.8);
+          // Subtle pebbles only on interior dirt tiles (under grass border!)
+          if (!gN && !gS && !gW && !gE && hash % 11 === 0) {
+            const dec = this.scene.add.image(px, py, "path_decor", hash % 3).setDepth(0.5).setAlpha(0.85);
             this.staticGroup.push(dec);
           }
         } else if (tile === "sand") {
-          // Beach_Tiles (480x48 = 30 cols x 3 rows); col 1 row 1 is pure warm sand center
+          // Beach_Tiles col 1 row 1 = warm beach sand
           const img = this.scene.add.image(px, py, "beach_tiles", 31).setDepth(0);
           this.staticGroup.push(img);
+          // Subtle scattered sand shells/pebbles
+          if (hash % 17 === 0) {
+            const dec = this.scene.add.image(px, py, "beach_decor", hash % 4).setDepth(0.5).setAlpha(0.8);
+            this.staticGroup.push(dec);
+          }
+          // Grass-to-sand grassy rim + inner corners where northern bluff meets sand!
+          const sgN = tileAt(x, y - 1) === "grass";
+          if (sgN) {
+            const rim = this.scene.add.image(px, py, `grass_tiles_${sIdx}`, 1).setDepth(1);
+            this.staticGroup.push(rim);
+          } else {
+            if (tileAt(x - 1, y - 1) === "grass") {
+              this.staticGroup.push(this.scene.add.image(px, py, `grass_tiles_${sIdx}`, 65).setDepth(1));
+            }
+            if (tileAt(x + 1, y - 1) === "grass") {
+              this.staticGroup.push(this.scene.add.image(px, py, `grass_tiles_${sIdx}`, 64).setDepth(1));
+            }
+          }
         } else if (tile === "cobble") {
-          const img = this.scene.add.image(px, py, "cobble_road", 4).setDepth(0);
-          this.staticGroup.push(img);
+          // Full 3x3 curved Cobble_Road_1 autotiling (designed over dirt, with curved grass edges where bordering grass!)
+          const cN = tileAt(x, y - 1) === "cobble";
+          const cS = tileAt(x, y + 1) === "cobble";
+          const cW = tileAt(x - 1, y) === "cobble";
+          const cE = tileAt(x + 1, y) === "cobble";
+          const col = !cW ? 0 : !cE ? 2 : 1;
+          const row = !cN ? 0 : !cS ? 2 : 1;
+          const under = this.scene.add.image(px, py, "path_mid").setDepth(0);
+          const cob = this.scene.add.image(px, py, "cobble_road", row * 3 + col).setDepth(0.6);
+          this.staticGroup.push(under, cob);
+
+          // Blend seamlessly into adjacent grass so cobble never shows sharp tan corners!
+          const gN = tileAt(x, y - 1) === "grass";
+          const gS = tileAt(x, y + 1) === "grass";
+          const gW = tileAt(x - 1, y) === "grass";
+          const gE = tileAt(x + 1, y) === "grass";
+          const addG = (frame: number) => {
+            const e = this.scene.add.image(px, py, `grass_tiles_${sIdx}`, frame).setDepth(1);
+            if (isWinter) e.setTint(winterTint);
+            this.staticGroup.push(e);
+          };
+          if (gN && gW) addG(0);
+          else if (gN && gE) addG(2);
+          else if (gS && gW) addG(32);
+          else if (gS && gE) addG(34);
+          else {
+            if (gN) addG(1);
+            if (gS) addG(33);
+            if (gW) addG(16);
+            if (gE) addG(18);
+          }
         } else if (tile === "pavement") {
-          const frame = ((x % 2) + (y % 2) * 9);
+          const frame = (x % 2) + (y % 2) * 9;
           const img = this.scene.add.image(px, py, "pavement_tiles", frame).setDepth(0);
           this.staticGroup.push(img);
+          // Subtle stone curb edge against grass
+          if (tileAt(x, y + 1) === "grass") {
+            this.staticGroup.push(this.scene.add.rectangle(px, py + 7.5, 16, 2, 0x735941, 0.7).setDepth(0.8));
+          }
         } else if (tile === "deck") {
-          const img = this.scene.add.image(px, py, "deck_tiles", 6).setDepth(2);
-          this.staticGroup.push(img);
-        } else if (tile === "bridge_wood") {
+          // Solid vertical wooden dock/pier planks (Wooden_Deck_Tiles frames 3 & 8 = 100% opaque!)
           const wBg = this.scene.add.sprite(px, py, "water_mid_anim").play("water_shimmer").setDepth(0);
-          const plank = this.scene.add.image(px, py, "deck_tiles", 6).setDepth(2);
+          const plank = this.scene.add.image(px, py, "deck_tiles", y % 2 === 0 ? 3 : 8).setDepth(2);
           this.staticGroup.push(wBg, plank);
-        } else if (tile === "bridge_stone") {
+
+          // Crisp timber edge trim along outer pier sides
+          if (tileAt(x - 1, y) === "water" || tileAt(x - 1, y) === "sand") {
+            this.staticGroup.push(this.scene.add.rectangle(px - 7.5, py, 1, 16, 0x3b2213, 0.9).setDepth(2.1));
+          }
+          if (tileAt(x + 1, y) === "water" || tileAt(x + 1, y) === "sand") {
+            this.staticGroup.push(this.scene.add.rectangle(px + 7.5, py, 1, 16, 0x3b2213, 0.9).setDepth(2.1));
+          }
+          // Grounded wooden fascia beam & pilings dipping cleanly into water on south pier edge!
+          if (tileAt(x, y + 1) === "water") {
+            this.staticGroup.push(this.scene.add.rectangle(px, py + 9, 16, 3, 0x5c361c).setDepth(2.2));
+            this.staticGroup.push(this.scene.add.rectangle(px, py + 10.5, 16, 1, 0x2c180d).setDepth(2.25));
+            this.staticGroup.push(this.scene.add.rectangle(px - 4, py + 12.5, 3, 5, 0x4b2a14).setDepth(2.15));
+            this.staticGroup.push(this.scene.add.rectangle(px + 4, py + 12.5, 3, 5, 0x4b2a14).setDepth(2.15));
+            this.staticGroup.push(this.scene.add.rectangle(px - 4, py + 15, 4, 1.5, 0x1e6091, 0.55).setDepth(2.1));
+            this.staticGroup.push(this.scene.add.rectangle(px + 4, py + 15, 4, 1.5, 0x1e6091, 0.55).setDepth(2.1));
+          }
+        } else if (tile === "bridge_wood" || tile === "bridge_stone") {
+          // Animated water flows cleanly underneath the REAL bridge sprite placed in step 2!
           const wBg = this.scene.add.sprite(px, py, "water_mid_anim").play("water_shimmer").setDepth(0);
-          const stone = this.scene.add.image(px, py, "pavement_tiles", 0).setDepth(2);
-          this.staticGroup.push(wBg, stone);
+          if (isWinter) wBg.setTint(0xa8d8ff);
+          this.staticGroup.push(wBg);
         } else if (tile === "water") {
           const sp = this.scene.add.sprite(px, py, "water_mid_anim").play("water_shimmer").setDepth(0);
           if (isWinter) sp.setTint(0xa8d8ff);
           this.staticGroup.push(sp);
-          // Render grassy shoreline top/side lip if bordering land
-          const northLand = y > 0 && map.tiles[y - 1][x] !== "water" && map.tiles[y - 1][x] !== "bridge_wood" && map.tiles[y - 1][x] !== "bridge_stone" && map.tiles[y - 1][x] !== "deck";
-          if (northLand) {
-            const lip = this.scene.add
-              .rectangle(px, py - 7, 16, 3, zone === "beach" ? 0xc29568 : 0x5d432f, 0.8)
-              .setDepth(1);
-            this.staticGroup.push(lip);
+
+          // REAL Curved Grass-and-Bank Water Shoreline Autotiling (Water_Tile_1..4: 3 cols x 5 rows)!
+          const landN = !isWaterLike(tileAt(x, y - 1)) && tileAt(x, y - 1) !== undefined;
+          const landS = !isWaterLike(tileAt(x, y + 1)) && tileAt(x, y + 1) !== undefined;
+          const landW = !isWaterLike(tileAt(x - 1, y)) && tileAt(x - 1, y) !== undefined;
+          const landE = !isWaterLike(tileAt(x + 1, y)) && tileAt(x + 1, y) !== undefined;
+
+          if (zone === "beach") {
+            // Animated foamy beach surf washing gently along the sandy north shore!
+            if (landN) {
+              const beachShore = this.scene.add.sprite(px, py, "beach_tiles", 61).play("beach_wave_n").setDepth(1);
+              this.staticGroup.push(beachShore);
+            }
+          } else {
+            const wt = `water_tile_${sIdx}`;
+            const addBank = (frame: number) => {
+              const b = this.scene.add.image(px, py, wt, frame).setDepth(1);
+              if (isWinter) b.setTint(winterTint);
+              this.staticGroup.push(b);
+            };
+            if (landN || landS || landW || landE) {
+              if (landN && landW) addBank(0);
+              else if (landN && landE) addBank(2);
+              else if (landS && landW) addBank(6);
+              else if (landS && landE) addBank(8);
+              else {
+                if (landN) addBank(1);
+                if (landS) addBank(7);
+                if (landW) addBank(3);
+                if (landE) addBank(5);
+              }
+            } else {
+              // Smooth inner-corner banks when a diagonal neighbor is grass!
+              const landNW = !isWaterLike(tileAt(x - 1, y - 1)) && tileAt(x - 1, y - 1) !== undefined;
+              const landNE = !isWaterLike(tileAt(x + 1, y - 1)) && tileAt(x + 1, y - 1) !== undefined;
+              const landSW = !isWaterLike(tileAt(x - 1, y + 1)) && tileAt(x - 1, y + 1) !== undefined;
+              const landSE = !isWaterLike(tileAt(x + 1, y + 1)) && tileAt(x + 1, y + 1) !== undefined;
+              if (landNW) addBank(13);
+              else if (landNE) addBank(12);
+              else if (landSW) addBank(10);
+              else if (landSE) addBank(9);
+            }
           }
-          // Subtle fish ripples in a few calm spots
-          if (((x * 37 + y * 91) % 41) === 0) {
-            const fishSpot = this.scene.add.sprite(px, py, "fish_spot_anim").play("fish_bubbles").setDepth(1).setAlpha(0.75);
+
+          // Subtle animated fish ripples in open water
+          if (!landN && !landS && !landW && !landE && (x * 37 + y * 91) % 39 === 0) {
+            const fishSpot = this.scene.add.sprite(px, py, "fish_spot_anim").play("fish_bubbles").setDepth(1).setAlpha(0.7);
             this.staticGroup.push(fishSpot);
           }
         } else if (tile === "cliff") {
-          const isBottomCliff = y + 1 < map.height && map.tiles[y + 1][x] !== "cliff";
-          const frame = isBottomCliff ? 2 * 14 + 1 : 1 * 14 + 1;
-          const img = this.scene.add.image(px, py, `cliff_tile_${sIdx}`, frame).setDepth(1);
-          if (isWinter) img.setTint(winterTint);
-          this.staticGroup.push(img);
+          // REAL 3-row Seamless River-Stone Cliff Wall (Stone_Cliff_1..4_Tile.png col 2 = continuous center!)
+          const cliffCol = 2;
+          let cliffRow = 3;
+          if (y === 0) cliffRow = 2; // lush grass overhang into river stones!
+          else if (y === 1) cliffRow = 3; // rounded river-cobble cliff face!
+          else cliffRow = 5; // mossy grass foot + soft valley drop shadow!
+
+          // Draw grass behind cliff foot so transparency blends seamlessly into the valley!
+          const gBg = this.scene.add.image(px, py, `grass_mid_${sIdx}`).setDepth(0);
+          const cf = this.scene.add.image(px, py, `cliff_tile_${sIdx}`, cliffRow * 14 + cliffCol).setDepth(1.5);
+          if (isWinter) {
+            gBg.setTint(winterTint);
+            cf.setTint(winterTint);
+          }
+          this.staticGroup.push(gBg, cf);
         } else if (tile === "wood_floor") {
           const img = this.scene.add.image(px, py, "wood_floor", (x + y) % 2 === 0 ? 0 : 1).setDepth(0);
           this.staticGroup.push(img);
         } else if (tile === "wall") {
-          const isUpperWall = y <= 2;
-          const frame = isUpperWall ? (y === 2 ? 4 * 14 + 4 : 3 * 14 + 4) : 3 * 14 + 4;
-          const img = this.scene.add.image(px, py, "interior_walls", frame).setDepth(y === 0 ? 1 : 2);
-          this.staticGroup.push(img);
+          // Cozy timber interior architecture (warm plank north wall + clean dark-wood cutaway side/bottom trim!)
+          if (y <= 2 && x >= 1 && x <= map.width - 2) {
+            if (y === 0) {
+              // Dark timber ceiling beam crown
+              this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x26170e).setDepth(2));
+              this.staticGroup.push(this.scene.add.rectangle(px, py + 5, 16, 6, 0x5c3720).setDepth(2.1));
+            } else {
+              // Warm horizontal wood plank paneling (Wood_Wall_Fillers.png: 4 cols x 2 rows)
+              const wf = this.scene.add.image(px, py, "wood_wall_fill", (y - 1) * 4 + (x % 4)).setDepth(1.5);
+              this.staticGroup.push(wf);
+              if (y === 2) {
+                // Warm baseboard molding + soft floor shadow along bottom of north wall!
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 7, 16, 2, 0x3b2213).setDepth(1.8));
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 9, 16, 3, 0x000000, 0.22).setDepth(1.7));
+              }
+            }
+          } else {
+            // Clean dark cutaway border for left/right/bottom room edges with crisp inner wood trim!
+            this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x1b120c).setDepth(2));
+            if (x === 0 && y > 0 && y < map.height - 1) {
+              this.staticGroup.push(this.scene.add.rectangle(px + 6, py, 4, 16, 0x5c3720).setDepth(2.2));
+              this.staticGroup.push(this.scene.add.rectangle(px + 8, py, 1, 16, 0x2c180d).setDepth(2.3));
+            } else if (x === map.width - 1 && y > 0 && y < map.height - 1) {
+              this.staticGroup.push(this.scene.add.rectangle(px - 6, py, 4, 16, 0x5c3720).setDepth(2.2));
+              this.staticGroup.push(this.scene.add.rectangle(px - 8, py, 1, 16, 0x2c180d).setDepth(2.3));
+            } else if (y === map.height - 1 && x > 0 && x < map.width - 1) {
+              this.staticGroup.push(this.scene.add.rectangle(px, py - 6, 16, 4, 0x5c3720).setDepth(2.2));
+              this.staticGroup.push(this.scene.add.rectangle(px, py - 8, 16, 1, 0x2c180d).setDepth(2.3));
+            }
+          }
         }
       }
     }
 
-    // 2. Buildings (with chimney smoke, spinning windmill, and night window lights!)
+    // 2. REAL Cute Fantasy Bridges (wooden log bridge with handrails & carved stone arch bridge!)
+    for (const br of map.bridges) {
+      if (br.kind === "wood_v") {
+        // 48x56 vertical wooden bridge spanning 3 tiles wide across the creek!
+        const sp = this.scene.add
+          .image(br.tx * TILE_SIZE, br.ty * TILE_SIZE + 4, "bridge_wood_1", "bridge_wood_v")
+          .setOrigin(0, 0)
+          .setDepth(3);
+        this.staticGroup.push(sp);
+      } else if (br.kind === "wood_h") {
+        const sp = this.scene.add
+          .image(br.tx * TILE_SIZE, br.ty * TILE_SIZE, "bridge_wood_1", "bridge_wood_h")
+          .setOrigin(0, 0)
+          .setDepth(3);
+        this.staticGroup.push(sp);
+      } else if (br.kind === "stone_h") {
+        // 128x72 carved stone arch bridge spanning 8 tiles across Town River!
+        const sp = this.scene.add
+          .image(br.tx * TILE_SIZE, br.ty * TILE_SIZE + 2, "bridge_stone_h", "stone_bridge_full")
+          .setOrigin(0, 0)
+          .setDepth(3);
+        this.staticGroup.push(sp);
+      }
+    }
+
+    // 3. Buildings
     for (const b of map.buildings) {
       const bx = b.tx * TILE_SIZE;
       const by = (b.ty + 1) * TILE_SIZE;
@@ -258,7 +449,15 @@ export class MapRenderer {
       }
     }
 
-    // 3. Static scenic props
+    // Build lookup sets for autotiling static white fences & hedges cleanly
+    const hedgeCoords = new Set<string>();
+    const wfCoords = new Set<string>();
+    for (const p of map.props) {
+      if (p.kind === "hedge") hedgeCoords.add(`${p.tx},${p.ty}`);
+      if (p.kind === "white_fence") wfCoords.add(`${p.tx},${p.ty}`);
+    }
+
+    // 4. Scenic Props & Wildlife
     for (const p of map.props) {
       const px = p.tx * TILE_SIZE + 8;
       const py = p.ty * TILE_SIZE + 14;
@@ -293,7 +492,8 @@ export class MapRenderer {
           break;
         }
         case "well": {
-          const sp = this.scene.add.image(px, py + 2, "prop_well").setOrigin(0.5, 0.88).setDepth(depth);
+          // 32x48 well spanning 2 tiles (p.tx .. p.tx+1) -> center at px + 8!
+          const sp = this.scene.add.image(px + 8, py + 2, "prop_well").setOrigin(0.5, 0.88).setDepth(depth);
           this.staticGroup.push(sp);
           break;
         }
@@ -303,18 +503,20 @@ export class MapRenderer {
           break;
         }
         case "trough": {
-          const sp = this.scene.add.image(px, py - 4, "prop_trough", "filled_trough").setOrigin(0.5, 0.7).setDepth(depth);
+          // 32x16 trough spanning 2 tiles (p.tx .. p.tx+1) -> center at px + 8!
+          const sp = this.scene.add.image(px + 8, py - 4, "prop_trough", "filled_trough").setOrigin(0.5, 0.7).setDepth(depth);
           this.staticGroup.push(sp);
           break;
         }
         case "bench": {
-          // Frame 1 = warm cozy wooden bench in Benches.png (64x32 -> 2 frames of 32x32)
-          const sp = this.scene.add.sprite(px, py + 2, "prop_benches", 1).setOrigin(0.5, 0.78).setDepth(depth);
+          // 32x32 wooden bench spanning 2 tiles (p.tx .. p.tx+1) -> center at px + 8!
+          const sp = this.scene.add.sprite(px + 8, py + 2, "prop_benches", 1).setOrigin(0.5, 0.78).setDepth(depth);
           this.staticGroup.push(sp);
           break;
         }
         case "fountain": {
-          const sp = this.scene.add.sprite(px, py + 4, "prop_fountain_anim").play("fountain_splash").setOrigin(0.5, 0.88).setDepth(depth);
+          // 32x48 fountain spanning 2 tiles (p.tx .. p.tx+1) -> center at px + 8!
+          const sp = this.scene.add.sprite(px + 8, py + 4, "prop_fountain_anim").play("fountain_splash").setOrigin(0.5, 0.88).setDepth(depth);
           this.staticGroup.push(sp);
           break;
         }
@@ -329,12 +531,99 @@ export class MapRenderer {
           break;
         }
         case "waterfall": {
-          const sp = this.scene.add.sprite(px, py + 12, "waterfall_anim").play("waterfall_flow").setOrigin(0.5, 0.5).setDepth(2);
+          // Centered cleanly on the 6-tile river (tx=30..31) & flush against the 3-row northern cliff!
+          const sp = this.scene.add
+            .sprite(px + 8, (p.ty - 3) * TILE_SIZE - 16, "waterfall_anim")
+            .play("waterfall_flow")
+            .setOrigin(0.5, 0)
+            .setDepth(2);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "flower_barrel": {
+          const names = ["barrel_green", "barrel_purple", "barrel_red", "barrel_pink", "barrel_blue"];
+          const sp = this.scene.add
+            .image(px, py + 2, "prop_barrels", names[(p.variant ?? 1) % names.length])
+            .setOrigin(0.5, 0.88)
+            .setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "wood_pile": {
+          const sp = this.scene.add.image(px, py + 2, "outdoor_decor", "wood_pile").setOrigin(0.5, 0.88).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "beehive": {
+          const sp = this.scene.add.image(px, py - 2, "prop_beehive").setOrigin(0.5, 0.82).setDepth(depth);
+          const bee1 = this.scene.add.sprite(px - 6, py - 14, "ani_bee").play("bee_buzz").setScale(0.75).setDepth(depth + 20);
+          const bee2 = this.scene.add.sprite(px + 8, py - 10, "ani_bee").play("bee_buzz").setScale(0.7).setFlipX(true).setDepth(depth + 20);
+          this.scene.tweens.add({ targets: bee1, x: px + 8, y: py - 18, duration: 1800, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+          this.scene.tweens.add({ targets: bee2, x: px - 6, y: py - 14, duration: 1500, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+          this.staticGroup.push(sp, bee1, bee2);
+          break;
+        }
+        case "nest": {
+          // Grounded straw chicken nest with eggs!
+          const sp = this.scene.add.sprite(px, py - 4, "prop_nests", ((p.variant ?? 2) % 4) * 3 + 2).setDepth(4);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "hedge": {
+          const n = hedgeCoords.has(`${p.tx},${p.ty - 1}`);
+          const s = hedgeCoords.has(`${p.tx},${p.ty + 1}`);
+          const frame = n && s ? 4 : n ? 8 : s ? 0 : 12;
+          const sp = this.scene.add.sprite(px, py - 6, "hedge_tiles", frame).setDepth(depth);
+          if (isWinter) sp.setTint(winterTint);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "white_fence": {
+          const w = wfCoords.has(`${p.tx - 1},${p.ty}`);
+          const e = wfCoords.has(`${p.tx + 1},${p.ty}`);
+          // White_Fence.png (80x80 = 5x5 of 16x16): row 0 cols 1,2,3 = horizontal white picket left/mid/right!
+          const frame = w && e ? 2 : e ? 1 : w ? 3 : 22;
+          const sp = this.scene.add.sprite(px, py - 6, "white_fence_sheet", frame).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "fruit_tree": {
+          const keys = ["tree_apple", "tree_peach", "tree_cherry"];
+          const sp = this.scene.add.image(px, py + 2, keys[(p.variant ?? 0) % keys.length]).setOrigin(0.5, 0.92).setDepth(depth);
+          if (isWinter) sp.setTint(winterTint);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "small_tree": {
+          const key = (p.variant ?? 0) % 2 === 0 ? "tree_med_oak" : "tree_med_birch";
+          const sp = this.scene.add.sprite(px, py + 2, key, 1).setOrigin(0.5, 0.9).setDepth(depth);
+          if (isWinter) sp.setTint(winterTint);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "swim_duck": {
+          const sp = this.scene.add.sprite(px, py - 4, "ani_duck").play("duck_swim").setDepth(3);
+          this.scene.tweens.add({ targets: sp, x: px + 18, duration: 3600, yoyo: true, repeat: -1, ease: "Sine.easeInOut", onYoyo: () => sp.setFlipX(true), onRepeat: () => sp.setFlipX(false) });
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "swim_swan": {
+          const sp = this.scene.add.sprite(px, py - 4, "ani_swan").play("swan_swim").setDepth(3);
+          this.scene.tweens.add({ targets: sp, x: px + 22, duration: 4800, yoyo: true, repeat: -1, ease: "Sine.easeInOut", onYoyo: () => sp.setFlipX(true), onRepeat: () => sp.setFlipX(false) });
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "pond_frog": {
+          const sp = this.scene.add.sprite(px, py - 8, "ani_frog").play("frog_idle").setDepth(4);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "water_rock": {
+          const sp = this.scene.add.sprite(px, py - 6, "anim_water_rock").play("water_rock_rip").setDepth(2);
           this.staticGroup.push(sp);
           break;
         }
         case "bed": {
-          // Beds.png (112x192 -> 7 cols x 6 rows of 16x32; col 2 = tidy single bed in each color row!)
           const row = (p.variant ?? 0) % 6;
           const sp = this.scene.add.sprite(px, py + 2, "prop_beds", row * 7 + 2).setOrigin(0.5, 0.85).setDepth(depth - 2);
           this.staticGroup.push(sp);
@@ -343,21 +632,53 @@ export class MapRenderer {
         case "fireplace": {
           const sp = this.scene.add.sprite(px + 8, py + 8, "prop_fireplace_anim").play("fireplace_burn").setOrigin(0.5, 0.88).setDepth(depth);
           this.staticGroup.push(sp);
-          this.glowLights.push({ x: px + 8, y: py - 2, radius: 72, color: 0xff9b42 });
+          this.glowLights.push({ x: px + 8, y: py - 2, radius: 78, color: 0xff9b42 });
+          break;
+        }
+        case "window": {
+          const sp = this.scene.add.image(px, py + 6, "prop_windows", "win_day").setOrigin(0.5, 0.5).setDepth(2.5);
+          this.interiorWindows.push(sp);
+          this.staticGroup.push(sp);
+          this.glowLights.push({ x: px, y: py + 8, radius: 42, color: 0xffe4a8 });
+          break;
+        }
+        case "bookshelf": {
+          // 32x32 colorful bookshelf spanning 2 tiles (p.tx .. p.tx+1)
+          const sp = this.scene.add.image(px + 8, py + 2, "prop_bookshelves", "bookshelf_full").setOrigin(0.5, 0.88).setDepth(depth);
+          this.staticGroup.push(sp);
           break;
         }
         case "rug": {
-          const sp = this.scene.add.image(px + 24, py + 16, "prop_carpets", "royal_rug").setOrigin(0.5, 0.5).setScale(1.4).setDepth(1);
+          const sp = this.scene.add.image(px + 24, py + 16, "prop_carpets", "royal_rug").setOrigin(0.5, 0.5).setScale(1.45).setDepth(1);
           this.staticGroup.push(sp);
           break;
         }
         case "table": {
-          const sp = this.scene.add.image(px + 24, py + 8, "prop_tables", "wood_table").setOrigin(0.5, 0.65).setDepth(depth + 6);
+          // Complete 34x33 oak dining table centered cleanly on its 2-tile footprint (p.tx .. p.tx+1, p.ty)
+          const sp = this.scene.add.image(px + 8, py + 3, "prop_tables", "wood_table").setOrigin(0.5, 0.82).setDepth(depth + 1);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "chair": {
+          const frame = (p.variant ?? 0) === 0 ? "chair_right" : "chair_left";
+          const sp = this.scene.add.image(px, py + 1, "prop_chairs", frame).setOrigin(0.5, 0.82).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "sofa": {
+          const sp = this.scene.add.image(px + 8, py + 2, "prop_chairs", "sofa_warm").setOrigin(0.5, 0.82).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "doormat": {
+          const sp = this.scene.add.image(px + 8, py - 5, "prop_carpets", "doormat_red").setOrigin(0.5, 0.5).setDepth(1.2);
           this.staticGroup.push(sp);
           break;
         }
         case "plant": {
-          const sp = this.scene.add.sprite(px, py, "prop_plants", 0).setOrigin(0.5, 0.85).setDepth(depth);
+          // Cozy leafy house plants & flowers (cols 2, 4, 5, 7 in House_Plants.png — NOT 4 desert cacti!)
+          const cols = [2, 4, 5, 7];
+          const sp = this.scene.add.sprite(px, py + 2, "prop_plants", cols[(p.variant ?? 0) % cols.length]).setOrigin(0.5, 0.88).setDepth(depth);
           this.staticGroup.push(sp);
           break;
         }
@@ -392,9 +713,6 @@ export class MapRenderer {
     }
   }
 
-  /**
-   * Synchronizes all tilled farmland tiles with 4-neighbor blob autotiling + wet overlay.
-   */
   public syncFarmland(tilledMap: Map<string, { tx: number; ty: number; watered: boolean }>): void {
     if (this.currentZone !== "farm") {
       this.farmlandSprites.forEach((pair) => {
@@ -404,7 +722,6 @@ export class MapRenderer {
       return;
     }
 
-    // Remove deleted tiles
     for (const [k, pair] of this.farmlandSprites.entries()) {
       if (!tilledMap.has(k)) {
         pair.dry.destroy();
@@ -413,7 +730,6 @@ export class MapRenderer {
       }
     }
 
-    // Create/update each tilled tile with neighbor mask
     tilledMap.forEach((tile, key) => {
       let mask = 0;
       if (tilledMap.has(`${tile.tx},${tile.ty - 1}`)) mask |= 1;

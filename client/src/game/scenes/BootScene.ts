@@ -122,12 +122,14 @@ export class BootScene extends Phaser.Scene {
     this.load.spritesheet("cobble_road", `${S}/tiles/cobble_road/Cobble_Road_1.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("pavement_tiles", `${S}/tiles/Pavement_Tiles.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("deck_tiles", `${S}/tiles/Wooden_Deck_Tiles.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("hedge_tiles", `${S}/tiles/Hedge_Tiles.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("beach_tiles", `${S}/tiles/beach/Beach_Tiles.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("beach_decor", `${S}/tiles/beach/Beach_Decor_Tiles.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("water_mid_anim", `${S}/tiles/water/Water_Middle_Anim_1.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("water_foam", `${S}/tiles/water/Water_Foam_Animation.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("fish_spot_anim", `${S}/tiles/water/Fish_Animated_Tile.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("waterfall_anim", `${S}/tiles/waterfall/Waterfall_1.png`, { frameWidth: 48, frameHeight: 80 });
-    this.load.image("bridge_wood", `${S}/tiles/bridge/Bridge_Wood.png`);
+    this.load.image("bridge_wood_1", `${S}/tiles/bridge/Bridge_Wood_1.png`);
     this.load.image("bridge_stone_h", `${S}/tiles/bridge/Bridge_Stone_Horizontal.png`);
 
     this.load.spritesheet("farmland_dry", `${S}/tiles/farmland/FarmLand_Tile.png`, { frameWidth: 16, frameHeight: 16 });
@@ -135,10 +137,14 @@ export class BootScene extends Phaser.Scene {
 
     // Interiors
     this.load.spritesheet("wood_floor", `${S}/buildings/houses_interiors/Wood_Floor_Tiles.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("wood_wall_fill", `${S}/buildings/houses_interiors/Wood_Wall_Fillers.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("interior_walls", `${S}/buildings/houses_interiors/Interior_Walls.png`, { frameWidth: 16, frameHeight: 16 });
 
-    // ==================== CROPS & ICONS ====================
+    // ==================== CROPS & FRUIT TREES & ICONS ====================
     this.load.spritesheet("crops_sheet", `${S}/crops/Crops.png`, { frameWidth: 16, frameHeight: 32 });
+    this.load.image("tree_apple", `${S}/crops/Apple_Tree.png`);
+    this.load.image("tree_peach", `${S}/crops/Peach_Tree.png`);
+    this.load.image("tree_cherry", `${S}/crops/Cherry_Tree.png`);
     this.load.spritesheet("icon_tools", `${S}/icons/outline/Tool_Icons_Outline.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("icon_resources", `${S}/icons/outline/Resources_Icons_Outline.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("icon_food", `${S}/icons/outline/Food_Icons_Outline.png`, { frameWidth: 16, frameHeight: 16 });
@@ -174,12 +180,15 @@ export class BootScene extends Phaser.Scene {
     this.load.spritesheet("tree_oak", `${S}/trees/Big_Oak_Tree.png`, { frameWidth: 64, frameHeight: 80 });
     this.load.spritesheet("tree_birch", `${S}/trees/Big_Birch_Tree.png`, { frameWidth: 32, frameHeight: 80 });
     this.load.spritesheet("tree_spruce", `${S}/trees/Big_Spruce_tree.png`, { frameWidth: 64, frameHeight: 80 });
+    this.load.spritesheet("tree_med_oak", `${S}/trees/Medium_Oak_Tree.png`, { frameWidth: 32, frameHeight: 48 });
+    this.load.spritesheet("tree_med_birch", `${S}/trees/Medium_Birch_Tree.png`, { frameWidth: 32, frameHeight: 48 });
     this.load.image("leaf_oak", `${S}/trees/Oak_Leaf_Particle.png`);
     this.load.image("leaf_birch", `${S}/trees/Birch_Leaf_Particle.png`);
 
     this.load.spritesheet("ores_sheet", `${S}/outdoor_decor/Ores.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("outdoor_decor", `${S}/outdoor_decor/Outdoor_Decor.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("fences_sheet", `${S}/outdoor_decor/Fences.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.spritesheet("white_fence_sheet", `${S}/outdoor_decor/White_Fence.png`, { frameWidth: 16, frameHeight: 16 });
     this.load.spritesheet("scarecrows_sheet", `${S}/outdoor_decor/Scarecrows.png`, { frameWidth: 32, frameHeight: 32 });
     this.load.spritesheet("lantern_posts", `${S}/outdoor_decor/Lanter_Posts.png`, { frameWidth: 16, frameHeight: 48 });
     this.load.image("prop_well", `${S}/outdoor_decor/Well.png`);
@@ -187,6 +196,11 @@ export class BootScene extends Phaser.Scene {
     this.load.image("prop_trough", `${S}/outdoor_decor/Water_Troughs.png`);
     this.load.spritesheet("prop_benches", `${S}/outdoor_decor/Benches.png`, { frameWidth: 32, frameHeight: 32 });
     this.load.spritesheet("prop_signs", `${S}/outdoor_decor/Signs.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.image("prop_barrels", `${S}/outdoor_decor/barrels.png`);
+    this.load.spritesheet("prop_nests", `${S}/outdoor_decor/Nests.png`, { frameWidth: 16, frameHeight: 16 });
+    this.load.image("prop_beehive", `${S}/animals/bee/Bee_Hive.png`);
+    this.load.spritesheet("ani_bee", `${S}/animals/bee/Bee_Flying_Animation.png`, { frameWidth: 16, frameHeight: 16 });
+
     this.load.spritesheet("prop_fountain_anim", `${S}/outdoor_decor/outdoor_decor_animations/other_animations/Fountain_Anim.png`, {
       frameWidth: 32,
       frameHeight: 48,
@@ -213,14 +227,21 @@ export class BootScene extends Phaser.Scene {
     });
     this.load.image("prop_carpets", `${S}/buildings/house_decor/Carpets.png`);
     this.load.image("prop_tables", `${S}/buildings/house_decor/Tables.png`);
+    this.load.image("prop_bookshelves", `${S}/buildings/house_decor/BookShelves.png`);
+    this.load.image("prop_chairs", `${S}/buildings/house_decor/Chairs.png`);
+    this.load.image("prop_windows", `${S}/buildings/house_decor/windows.png`);
     this.load.spritesheet("prop_plants", `${S}/buildings/house_decor/House_Plants.png`, { frameWidth: 16, frameHeight: 32 });
 
-    // Animated flowers & water plants
+    // Animated flowers, grass tufts & water plants
     this.load.spritesheet("anim_flower_1", `${S}/outdoor_decor/outdoor_decor_animations/grass_animations/Flower_Grass_1_Anim.png`, {
       frameWidth: 16,
       frameHeight: 16,
     });
     this.load.spritesheet("anim_flower_2", `${S}/outdoor_decor/outdoor_decor_animations/grass_animations/Flower_Grass_5_Anim.png`, {
+      frameWidth: 16,
+      frameHeight: 16,
+    });
+    this.load.spritesheet("anim_grass_1", `${S}/outdoor_decor/outdoor_decor_animations/grass_animations/Grass_1_Anim.png`, {
       frameWidth: 16,
       frameHeight: 16,
     });
@@ -232,8 +253,12 @@ export class BootScene extends Phaser.Scene {
       frameWidth: 16,
       frameHeight: 16,
     });
+    this.load.spritesheet("anim_water_rock", `${S}/outdoor_decor/outdoor_decor_animations/water_decor_animations/water_rocks/Rock_3_Water_Anim.png`, {
+      frameWidth: 16,
+      frameHeight: 16,
+    });
 
-    // ==================== ANIMALS & AMBIENT CRITTERS ====================
+    // ==================== ANIMALS & AMBIENT WILDLIFE ====================
     this.load.spritesheet("ani_chicken_1", `${S}/animals/chicken/Chicken_01.png`, { frameWidth: 32, frameHeight: 32 });
     this.load.spritesheet("ani_chicken_2", `${S}/animals/chicken/Chicken_04.png`, { frameWidth: 32, frameHeight: 32 });
     this.load.spritesheet("ani_chicken_3", `${S}/animals/chicken/Chicken_08.png`, { frameWidth: 32, frameHeight: 32 });
@@ -241,6 +266,9 @@ export class BootScene extends Phaser.Scene {
     this.load.spritesheet("ani_cow_2", `${S}/animals/cow/Cow_04.png`, { frameWidth: 32, frameHeight: 32 });
     this.load.spritesheet("ani_sheep_1", `${S}/animals/sheep/Sheep_01.png`, { frameWidth: 32, frameHeight: 32 });
     this.load.spritesheet("ani_sheep_2", `${S}/animals/sheep/Sheep_04.png`, { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet("ani_duck", `${S}/animals/duck/Duck_01.png`, { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet("ani_swan", `${S}/animals/swan/Swan_01.png`, { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet("ani_frog", `${S}/animals/frog/Frog_01.png`, { frameWidth: 32, frameHeight: 32 });
     this.load.spritesheet("ani_butterfly", `${S}/animals/butterfly/Butterfly.png`, { frameWidth: 8, frameHeight: 8 });
 
     // ==================== NPCs (64x64) ====================
@@ -255,16 +283,41 @@ export class BootScene extends Phaser.Scene {
   }
 
   create(): void {
-    // Define exact sub-frames on irregular-grid decor sheets for pixel-perfect centering
-    if (this.textures.exists("prop_carpets")) {
-      this.textures.get("prop_carpets").add("royal_rug", 0, 0, 560, 48, 48);
-    }
-    if (this.textures.exists("prop_tables")) {
-      this.textures.get("prop_tables").add("wood_table", 0, 0, 64, 56, 36);
-    }
-    if (this.textures.exists("prop_trough")) {
-      this.textures.get("prop_trough").add("filled_trough", 0, 16, 0, 32, 16);
-    }
+    // Register exact pixel-perfect sub-frames on multi-piece sheets
+    const addFrame = (tex: string, name: string, x: number, y: number, w: number, h: number) => {
+      if (this.textures.exists(tex)) {
+        this.textures.get(tex).add(name, 0, x, y, w, h);
+      }
+    };
+
+    // Real Bridges
+    addFrame("bridge_wood_1", "bridge_wood_h", 0, 8, 48, 56);
+    addFrame("bridge_wood_1", "bridge_wood_v", 48, 0, 48, 56);
+    addFrame("bridge_stone_h", "stone_bridge_full", 0, 0, 128, 72);
+
+    // Interior furniture & architectural details (exact measured bounding boxes!)
+    addFrame("prop_carpets", "royal_rug", 0, 560, 48, 48);
+    addFrame("prop_carpets", "doormat_red", 192, 614, 32, 20);
+    addFrame("prop_tables", "wood_table", 72, 88, 34, 33);
+    addFrame("prop_trough", "filled_trough", 16, 0, 32, 16);
+    addFrame("prop_bookshelves", "bookshelf_full", 16, 0, 32, 32);
+    addFrame("prop_chairs", "chair_right", 0, 0, 16, 32);
+    addFrame("prop_chairs", "chair_left", 48, 0, 16, 32);
+    addFrame("prop_chairs", "sofa_warm", 80, 128, 32, 32);
+    addFrame("prop_windows", "win_dawn", 0, 0, 16, 32);
+    addFrame("prop_windows", "win_night", 0, 32, 16, 32);
+    addFrame("prop_windows", "win_day", 0, 64, 16, 32);
+    addFrame("prop_windows", "win_warm", 0, 96, 16, 32);
+
+    // Flower planter barrels (barrels.png = 96x64)
+    addFrame("prop_barrels", "barrel_green", 0, 32, 16, 32);
+    addFrame("prop_barrels", "barrel_purple", 16, 32, 16, 32);
+    addFrame("prop_barrels", "barrel_red", 32, 32, 16, 32);
+    addFrame("prop_barrels", "barrel_pink", 48, 32, 16, 32);
+    addFrame("prop_barrels", "barrel_blue", 80, 32, 16, 32);
+
+    // Stacked firewood pile (Outdoor_Decor.png)
+    addFrame("outdoor_decor", "wood_pile", 0, 192, 16, 32);
 
     this.createSharedAnimations();
     this.scene.start("TitleScene");
@@ -283,6 +336,14 @@ export class BootScene extends Phaser.Scene {
     };
 
     safeAnim("water_shimmer", "water_mid_anim", 0, 7, 5);
+    if (!this.anims.exists("beach_wave_n") && this.textures.exists("beach_tiles")) {
+      this.anims.create({
+        key: "beach_wave_n",
+        frames: [61, 66, 71, 76, 81, 86].map((frame) => ({ key: "beach_tiles", frame })),
+        frameRate: 3,
+        repeat: -1,
+      });
+    }
     safeAnim("waterfall_flow", "waterfall_anim", 0, 5, 8);
     safeAnim("windmill_spin", "windmill_sail_anim", 0, 3, 5);
     safeAnim("chimney_puff", "chimney_smoke", 0, 9, 6);
@@ -294,8 +355,14 @@ export class BootScene extends Phaser.Scene {
     safeAnim("lantern_flicker", "lantern_posts", 0, 5, 5);
     safeAnim("flower_sway_1", "anim_flower_1", 0, 7, 4);
     safeAnim("flower_sway_2", "anim_flower_2", 0, 7, 4);
+    safeAnim("grass_sway_1", "anim_grass_1", 0, 7, 4);
     safeAnim("lilypad_bob", "anim_lilypad", 0, 7, 4);
     safeAnim("cattail_sway", "anim_cattail", 0, 7, 4);
+    safeAnim("water_rock_rip", "anim_water_rock", 0, 7, 4);
+    safeAnim("bee_buzz", "ani_bee", 0, 3, 12);
+    safeAnim("duck_swim", "ani_duck", 56, 57, 3);
+    safeAnim("swan_swim", "ani_swan", 56, 57, 3);
+    safeAnim("frog_idle", "ani_frog", 20, 29, 6);
     safeAnim("butterfly_fly", "ani_butterfly", 0, 1, 7);
     safeAnim("butterfly_fly_2", "ani_butterfly", 4, 5, 7);
     safeAnim("butterfly_fly_3", "ani_butterfly", 6, 7, 7);

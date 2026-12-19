@@ -41,14 +41,21 @@ export interface BuildingPlacement {
   ty: number;
   /** Optional frame for multi-variant sheets like Coop/Stalls/Windmill */
   frame?: number;
-  /** Solid collision footprint in tiles */
-  solid: RectTiles;
+  /** Exact tight ground-floor solid collision rectangles (supports L-shaped buildings!) */
+  solidRects: RectTiles[];
   /** Optional warm night glow points in tile offsets from (tx, ty) */
   glowOffsets?: Array<{ dx: number; dy: number; radius?: number }>;
   /** Optional chimney smoke tile offset */
   chimneyOffset?: { dx: number; dy: number };
   /** Optional spinning windmill sail offset */
   windmillSailOffset?: { dx: number; dy: number };
+}
+
+export interface BridgePlacement {
+  kind: "wood_v" | "wood_h" | "stone_h";
+  /** Top-left tile of bridge graphic */
+  tx: number;
+  ty: number;
 }
 
 export interface StaticPropPlacement {
@@ -64,20 +71,40 @@ export interface StaticPropPlacement {
     | "bed"
     | "fireplace"
     | "table"
+    | "chair"
+    | "sofa"
+    | "bookshelf"
+    | "window"
+    | "doormat"
     | "rug"
     | "plant"
     | "flower"
+    | "flower_barrel"
+    | "wood_pile"
+    | "beehive"
+    | "nest"
+    | "hedge"
+    | "white_fence"
     | "lilypad"
     | "cattail"
+    | "water_rock"
     | "waterfall"
     | "fence_h"
     | "fence_v"
     | "shipping_bin"
-    | "bunting";
+    | "bunting"
+    | "fruit_tree"
+    | "small_tree"
+    | "swim_duck"
+    | "swim_swan"
+    | "pond_frog";
   tx: number;
   ty: number;
   variant?: number;
   solid?: boolean;
+  /** Exact collision width/height in tiles (defaults to 1x1 when solid is true) */
+  solidW?: number;
+  solidH?: number;
   label?: string;
 }
 
@@ -114,6 +141,7 @@ export interface MapDef {
     barn?: RectTiles;
   };
   buildings: BuildingPlacement[];
+  bridges: BridgePlacement[];
   props: StaticPropPlacement[];
   npcs: NpcPlacement[];
   warps: WarpPoint[];
