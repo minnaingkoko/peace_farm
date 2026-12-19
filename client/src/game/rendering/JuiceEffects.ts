@@ -235,7 +235,7 @@ export class JuiceEffects {
         break;
       case "pet":
         this.spawnBurst(x, y - 6, 0xff7da0, 8, 26);
-        this.spawnFloatText(x, y - 10, fx.text || "❤️", "#ff9bb6");
+        this.spawnFloatText(x, y - 10, fx.text || "+5", "#ff9bb6");
         audioManager.playSfx("cozy_pet", 0.7);
         break;
       case "pickup": {
@@ -255,7 +255,7 @@ export class JuiceEffects {
         break;
       case "fish_catch":
         this.spawnBurst(x, y - 8, 0x7ae2ff, 16, 44);
-        this.spawnFloatText(x, y - 14, `🎣 ${fx.text || "Fish!"}`, "#9cf0ff");
+        this.spawnFloatText(x, y - 14, fx.text || "Caught!", "#9cf0ff");
         audioManager.playSfx("levelup", 0.75, 0);
         break;
       case "eat":

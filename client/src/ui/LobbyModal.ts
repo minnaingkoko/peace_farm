@@ -11,6 +11,7 @@ import {
 import { getAppearanceLayerPaths } from "../game/assets/playerAssetPaths.ts";
 import { loadLocalProfile, type NetworkManager } from "../net/NetworkManager.ts";
 import { audioManager } from "../audio/AudioManager.ts";
+import { renderUiSpriteHtml } from "./itemIcon.ts";
 
 export class LobbyModal {
   private root: HTMLDivElement;
@@ -57,7 +58,7 @@ export class LobbyModal {
   private render(initialCode: string): void {
     this.root.innerHTML = `
       <div class="lobby-logo">
-        <h1>🌱 MEADOWBROOK</h1>
+        <h1 class="hud-inline" style="justify-content:center;">${renderUiSpriteHtml("sunflower", 32)} <span>MEADOWBROOK</span></h1>
         <p>Cozy Online Co-op Farming · 2–8 Players</p>
       </div>
       <div class="lobby-grid">
@@ -113,7 +114,7 @@ export class LobbyModal {
           <div class="custom-row">
             <span class="lbl">Straw Hat</span>
             <div class="cycle-ctrl">
-              <button class="pixel-btn small secondary" id="btn-toggle-hat">${this.appearance.hasHat ? "On ✓" : "Off"}</button>
+              <button class="pixel-btn small secondary" id="btn-toggle-hat">${this.appearance.hasHat ? "On" : "Off"}</button>
             </div>
           </div>
         </div>
@@ -135,8 +136,8 @@ export class LobbyModal {
                 <label>Custom Room Code (optional)</label>
                 <input class="pixel-input" id="lb-host-code" maxlength="8" placeholder="Auto-generated (e.g. SUN42K)" />
               </div>
-              <button class="pixel-btn green" id="btn-host-go" style="width:100%;margin-top:6px;">
-                🏡 Create & Host Farm
+              <button class="pixel-btn green hud-btn-inline" id="btn-host-go" style="width:100%;margin-top:6px;justify-content:center;">
+                ${renderUiSpriteHtml("flower", 16)} <span>Create &amp; Host Farm</span>
               </button>
               <p style="font-size:10px;color:#5c3e26;margin:10px 0 0;line-height:1.5;">
                 You'll get a 6-letter Room Code & invite link to share with friends. Farm progress saves automatically!
@@ -148,8 +149,8 @@ export class LobbyModal {
                 <label>Farm Room Code</label>
                 <input class="pixel-input" id="lb-join-code" maxlength="8" placeholder="e.g. SUN42K" value="${this.escapeAttr(initialCode)}" style="text-transform:uppercase;letter-spacing:2px;" />
               </div>
-              <button class="pixel-btn green" id="btn-join-go" style="width:100%;margin-top:6px;">
-                🌾 Join Friends' Farm
+              <button class="pixel-btn green hud-btn-inline" id="btn-join-go" style="width:100%;margin-top:6px;justify-content:center;">
+                ${renderUiSpriteHtml("carrot", 16)} <span>Join Friends' Farm</span>
               </button>
               <p style="font-size:10px;color:#5c3e26;margin:10px 0 0;line-height:1.5;">
                 Enter a live room code or a previously saved farm code to continue right where your group left off.
@@ -160,8 +161,8 @@ export class LobbyModal {
           </div>
 
           <div class="lobby-footer">
-            <button class="pixel-btn small secondary" id="btn-credits" style="flex:1;">📜 Credits</button>
-            <button class="pixel-btn small secondary" id="btn-mute" style="flex:1;">${audioManager.settings.muted ? "🔇 Muted" : "🔊 Music On"}</button>
+            <button class="pixel-btn small secondary" id="btn-credits" style="flex:1;">Credits</button>
+            <button class="pixel-btn small secondary" id="btn-mute" style="flex:1;">${audioManager.settings.muted ? "Muted" : "Music On"}</button>
           </div>
         </div>
       </div>
@@ -192,7 +193,7 @@ export class LobbyModal {
     this.root.querySelector("#btn-toggle-hat")?.addEventListener("click", (e) => {
       audioManager.playSfx("ui_hover", 0.6);
       this.appearance.hasHat = !this.appearance.hasHat;
-      (e.currentTarget as HTMLButtonElement).textContent = this.appearance.hasHat ? "On ✓" : "Off";
+      (e.currentTarget as HTMLButtonElement).textContent = this.appearance.hasHat ? "On" : "Off";
       this.drawPreview();
     });
 
@@ -265,7 +266,7 @@ export class LobbyModal {
     this.root.querySelector("#btn-mute")?.addEventListener("click", (e) => {
       audioManager.unlock();
       audioManager.setSettings({ muted: !audioManager.settings.muted });
-      (e.currentTarget as HTMLButtonElement).textContent = audioManager.settings.muted ? "🔇 Muted" : "🔊 Music On";
+      (e.currentTarget as HTMLButtonElement).textContent = audioManager.settings.muted ? "Muted" : "Music On";
     });
   }
 

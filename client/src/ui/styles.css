@@ -246,11 +246,28 @@ input {
 }
 
 .hud-pill {
-  padding: 6px 11px;
+  padding: 5px 10px;
   font-size: 12px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+}
+
+.hud-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-btn-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hud-sep {
+  opacity: 0.45;
+  margin: 0 2px;
 }
 
 .gold-pill {
@@ -286,11 +303,14 @@ input {
 .player-chip {
   padding: 4px 8px;
   font-size: 10px;
-  background: rgba(44, 26, 14, 0.78);
+  background: rgba(44, 26, 14, 0.82);
   color: #fff6dc;
   border: 2px solid #9e6238;
   border-radius: 4px;
   width: fit-content;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 /* ==================== HOTBAR & ENERGY ==================== */
@@ -448,19 +468,38 @@ input {
 }
 .emote-bar {
   display: flex;
-  gap: 3px;
+  gap: 4px;
   pointer-events: auto;
 }
 .emote-btn {
-  padding: 3px 5px;
-  font-size: 13px;
-  background: rgba(245, 230, 196, 0.9);
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--parchment);
+  color: var(--wood-dark);
   border: 2px solid var(--wood-dark);
+  box-shadow: inset 0 0 0 1px var(--wood-light), 0 2px 0 var(--wood-dark);
   border-radius: 4px;
   cursor: pointer;
+  transition: transform 0.08s ease, filter 0.08s ease;
 }
 .emote-btn:hover {
-  transform: scale(1.12);
+  transform: translateY(-2px);
+  filter: brightness(1.06);
+}
+.emote-btn:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 0 0 1px var(--wood-light);
+}
+.emote-badge-txt {
+  font-family: "PixelFont", monospace;
+  font-size: 9px;
+  color: var(--wood-dark);
+  word-spacing: 0;
+  letter-spacing: 0;
 }
 
 /* ==================== MODALS (INVENTORY, CRAFT, SHOP, CHEST, SUMMARY, SETTINGS) ==================== */
@@ -570,6 +609,10 @@ input {
 .fishing-title {
   font-size: 12px;
   margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
 .fishing-overlay.waiting-mode .fishing-game-body {
   display: none;
@@ -606,7 +649,9 @@ input {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   line-height: 1;
 }
 .fishing-prog-track {

@@ -158,10 +158,10 @@ export class WorldScene extends Phaser.Scene {
     this.promptText = this.add
       .text(0, 0, "", {
         fontFamily: "PixelFont, monospace",
-        fontSize: "8px",
+        fontSize: "7px",
         color: "#fff8d6",
-        backgroundColor: "#241911cc",
-        padding: { x: 4, y: 2 },
+        backgroundColor: "#241911d9",
+        padding: { x: 3, y: 2 },
       })
       .setOrigin(0.5, 1)
       .setResolution(2)
@@ -1201,9 +1201,9 @@ export class WorldScene extends Phaser.Scene {
       const d = Math.hypot(ptx - spot.tx, pty - spot.ty);
       if (d <= spot.radiusTiles && d < bestD) {
         bestD = d;
-        nearestLabel = `[F] ${spot.label}`;
+        nearestLabel = spot.kind === "npc" ? "[F] Talk" : `[F] ${spot.label}`;
         nearestX = spot.tx * TILE_SIZE + 8;
-        nearestY = spot.ty * TILE_SIZE - 8;
+        nearestY = spot.kind === "npc" ? spot.ty * TILE_SIZE + 24 : spot.ty * TILE_SIZE - 8;
       }
     }
 
@@ -1213,9 +1213,9 @@ export class WorldScene extends Phaser.Scene {
         const d = Math.hypot(ptx - p.tx, pty - p.ty);
         if (d <= 2.1 && d < bestD) {
           bestD = d;
-          nearestLabel = `[F] Sign: ${p.label}`;
+          nearestLabel = "[F] Read Sign";
           nearestX = p.tx * TILE_SIZE + 8;
-          nearestY = p.ty * TILE_SIZE - 10;
+          nearestY = p.ty * TILE_SIZE + 24;
         }
       }
     }
@@ -1226,7 +1226,7 @@ export class WorldScene extends Phaser.Scene {
         const d = Math.hypot(ptx - o.tx, pty - o.ty);
         if (d <= 2.2 && d < bestD) {
           bestD = d;
-          nearestLabel = "[F] Open Shared Chest";
+          nearestLabel = "[F] Chest";
           nearestX = o.tx * TILE_SIZE + 8;
           nearestY = o.ty * TILE_SIZE - 10;
         }

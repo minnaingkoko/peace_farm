@@ -1199,7 +1199,7 @@ export class FarmRoom extends Room {
             ty: Math.floor(ani.y / TILE_SIZE),
             x: ani.x,
             y: ani.y,
-            text: `❤️ ${ani.name}`,
+            text: `${ani.name} +5`,
           });
         } else {
           this.sendToast(client, `${ani.name} looks happy! (Friendship ${ani.friendship}/100)`, "info");
@@ -1221,7 +1221,7 @@ export class FarmRoom extends Room {
       (pr) => pr.kind === "sign" && pr.label && Math.hypot(pr.tx - ptx, pr.ty - pty) <= 2.4 && Math.hypot(pr.tx - tx, pr.ty - ty) <= 2.0
     );
     if (sign?.label) {
-      this.sendToast(client, `🪧 ${sign.label}`, "info");
+      this.sendToast(client, sign.label, "info");
     }
   }
 

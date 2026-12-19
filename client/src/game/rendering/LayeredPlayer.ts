@@ -48,7 +48,9 @@ export class LayeredPlayer {
   private hands: Phaser.GameObjects.Sprite;
   private toolTop: Phaser.GameObjects.Sprite;
   private nameLabel: Phaser.GameObjects.Text;
-  private emoteBubble: Phaser.GameObjects.Text;
+  private emoteBubble: Phaser.GameObjects.Container;
+  private emoteIcon: Phaser.GameObjects.Image;
+  private emoteText: Phaser.GameObjects.Text;
   private sleepBadge: Phaser.GameObjects.Text;
 
   private appearanceKey = "";
@@ -93,16 +95,22 @@ export class LayeredPlayer {
       .setOrigin(0.5, 1)
       .setResolution(2);
 
-    this.emoteBubble = scene.add
-      .text(0, -35, "", {
+    // Hand-crafted pixel-art speech bubble (clean parchment card + dark wood border + tail, zero OS emojis!)
+    const bubbleBg = scene.add.rectangle(0, -10, 19, 16, 0xfff7e2, 0.96).setStrokeStyle(1, 0x3b2213);
+    const bubbleTail = scene.add.rectangle(0, -1, 4, 3, 0xfff7e2, 0.96).setStrokeStyle(1, 0x3b2213);
+    const bubbleSeam = scene.add.rectangle(0, -2.5, 4, 2, 0xfff7e2, 1);
+    this.emoteIcon = scene.add.image(0, -10, "icon_other", 0).setScale(0.75).setVisible(false);
+    this.emoteText = scene.add
+      .text(0, -10, "", {
         fontFamily: "PixelFont, monospace",
-        fontSize: "12px",
-        backgroundColor: "#fff8e7",
-        color: "#221a14",
-        padding: { x: 4, y: 2 },
+        fontSize: "7px",
+        color: "#3b2213",
       })
-      .setOrigin(0.5, 1)
+      .setOrigin(0.5)
       .setResolution(2)
+      .setVisible(false);
+    this.emoteBubble = scene.add
+      .container(0, -32, [bubbleTail, bubbleBg, bubbleSeam, this.emoteIcon, this.emoteText])
       .setVisible(false);
 
     this.sleepBadge = scene.add
@@ -172,11 +180,41 @@ export class LayeredPlayer {
     this.applyFrame(0);
   }
 
-  public showEmote(emoteText: string, seq?: number): void {
+  public showEmote(emoteId: string, seq?: number): void {
     if (seq !== undefined && seq === this.lastEmoteSeq) return;
     if (seq !== undefined) this.lastEmoteSeq = seq;
-    if (!emoteText) return;
-    this.emoteBubble.setText(emoteText).setVisible(true);
+    if (!emoteId) return;
+
+    const iconMap: Record<string, { tex: string; frame: number }> = {
+      love: { tex: "icon_other", frame: 0 }, // Red blossom
+      happy: { tex: "icon_food", frame: 64 }, // Bright sunflower
+      farm: { tex: "icon_food", frame: 34 }, // Fresh carrot
+      fish: { tex: "icon_food", frame: 16 }, // Blue fish
+      egg: { tex: "icon_food", frame: 14 }, // Farm egg
+    };
+    const textMap: Record<string, { text: string; color: string }> = {
+      wave: { text: "Hi!", color: "#3b2213" },
+      sleep: { text: "Zzz", color: "#2c5f9e" },
+      question: { text: "?", color: "#8c3b1f" },
+    };
+
+    const ic = iconMap[emoteId];
+    if (ic) {
+      this.emoteIcon.setTexture(ic.tex, ic.frame).setVisible(true);
+      this.emoteText.setVisible(false);
+    } else {
+      const tm = textMap[emoteId] || { text: emoteId.slice(0, 4), color: "#3b2213" };
+      this.emoteText.setText(tm.text).setColor(tm.color).setVisible(true);
+      this.emoteIcon.setVisible(false);
+    }
+
+    this.emoteBubble.setVisible(true).setScale(0.55);
+    this.container.scene.tweens.add({
+      targets: this.emoteBubble,
+      scale: 1,
+      duration: 150,
+      ease: "Back.easeOut",
+    });
     this.emoteHideAt = performance.now() + 2600;
   }
 

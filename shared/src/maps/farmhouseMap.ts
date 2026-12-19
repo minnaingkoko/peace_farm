@@ -66,10 +66,10 @@ export function createFarmhouseMap(): MapDef {
   ];
 
   const interactSpots: MapDef["interactSpots"] = [
-    { id: "bed_1", kind: "bed", tx: 2, ty: 5, radiusTiles: 1.8, label: "Sleep in Bed" },
-    { id: "bed_2", kind: "bed", tx: 2, ty: 9, radiusTiles: 1.8, label: "Sleep in Bed" },
-    { id: "bed_3", kind: "bed", tx: 13, ty: 5, radiusTiles: 1.8, label: "Sleep in Bed" },
-    { id: "bed_4", kind: "bed", tx: 13, ty: 9, radiusTiles: 1.8, label: "Sleep in Bed" },
+    { id: "bed_1", kind: "bed", tx: 2, ty: 5, radiusTiles: 1.8, label: "Sleep" },
+    { id: "bed_2", kind: "bed", tx: 2, ty: 9, radiusTiles: 1.8, label: "Sleep" },
+    { id: "bed_3", kind: "bed", tx: 13, ty: 5, radiusTiles: 1.8, label: "Sleep" },
+    { id: "bed_4", kind: "bed", tx: 13, ty: 9, radiusTiles: 1.8, label: "Sleep" },
   ];
 
   return {

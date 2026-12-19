@@ -15,7 +15,7 @@ import {
 } from "@farm/shared";
 import type { NetworkManager } from "../net/NetworkManager.ts";
 import { audioManager } from "../audio/AudioManager.ts";
-import { renderItemIconHtml } from "./itemIcon.ts";
+import { renderItemIconHtml, renderUiSpriteHtml, type UiSpriteKind } from "./itemIcon.ts";
 
 type ActiveModal =
   | { type: "none" }
@@ -25,18 +25,18 @@ type ActiveModal =
   | { type: "day_summary"; payload: DaySummaryPayload }
   | { type: "settings"; tab: "audio" | "controls" | "save" | "credits" };
 
-const WEATHER_ICON: Record<string, string> = {
-  sunny: "☀️",
-  rain: "🌧️",
-  windy: "🍃",
-  snow: "❄️",
+const WEATHER_META: Record<string, { icon: UiSpriteKind; label: string }> = {
+  sunny: { icon: "sunny", label: "Sunny" },
+  rain: { icon: "rain", label: "Rain" },
+  windy: { icon: "windy", label: "Windy" },
+  snow: { icon: "snow", label: "Snow" },
 };
 
-const SEASON_ICON: Record<string, string> = {
-  spring: "🌸 Spring",
-  summer: "🌻 Summer",
-  autumn: "🍁 Autumn",
-  winter: "❄️ Winter",
+const SEASON_META: Record<string, { icon: UiSpriteKind; label: string }> = {
+  spring: { icon: "spring", label: "Spring" },
+  summer: { icon: "summer", label: "Summer" },
+  autumn: { icon: "autumn", label: "Autumn" },
+  winter: { icon: "winter", label: "Winter" },
 };
 
 export class HudManager {
@@ -86,7 +86,13 @@ export class HudManager {
     this.chatPanel.innerHTML = `
       <div class="chat-log"></div>
       <div class="emote-bar">
-        ${EMOTES.map((e) => `<button class="emote-btn" title="${e.text}" data-emote="${e.label}">${e.label}</button>`).join("")}
+        ${EMOTES.map((e) => {
+          const inner =
+            "icon" in e
+              ? renderUiSpriteHtml(e.icon as UiSpriteKind, 18)
+              : `<span class="emote-badge-txt">${e.badge}</span>`;
+          return `<button class="emote-btn" title="${e.text}" data-emote="${e.id}">${inner}</button>`;
+        }).join("")}
       </div>
       <div class="chat-input-row">
         <input class="pixel-input" id="chat-input" placeholder="Press Enter to chat..." maxlength="140" style="font-size:11px;padding:5px 7px;" />
@@ -130,7 +136,7 @@ export class HudManager {
   public appendChat(msg: ChatBroadcast): void {
     const line = document.createElement("div");
     line.className = `chat-line${msg.system ? " sys" : ""}`;
-    line.textContent = msg.system ? `★ ${msg.text}` : `${msg.sender}: ${msg.text}`;
+    line.textContent = msg.system ? `* ${msg.text}` : `${msg.sender}: ${msg.text}`;
     this.chatLog.appendChild(line);
     while (this.chatLog.children.length > 40) this.chatLog.firstChild?.remove();
     this.chatLog.scrollTop = this.chatLog.scrollHeight;
@@ -280,7 +286,7 @@ export class HudManager {
     this.chatPanel.querySelectorAll<HTMLButtonElement>("[data-emote]").forEach((btn) => {
       btn.addEventListener("click", () => {
         audioManager.playSfx("cozy_emote", 0.6);
-        this.net.sendEmote(btn.dataset.emote || "❤️");
+        this.net.sendEmote(btn.dataset.emote || "love");
       });
     });
   }
@@ -300,30 +306,30 @@ export class HudManager {
     if (!st || !lp) return;
 
     const zoneName = MAPS[lp.zone as ZoneId]?.name || lp.zone;
-    const seasonLabel = SEASON_ICON[st.season] || st.season;
-    const weatherIcon = WEATHER_ICON[st.weather] || "☀️";
+    const seasonInfo = SEASON_META[st.season] || SEASON_META.spring;
+    const weatherInfo = WEATHER_META[st.weather] || WEATHER_META.sunny;
 
     this.topHud.innerHTML = `
       <div class="hud-cluster">
         <div class="pixel-panel hud-pill">
-          <span>${seasonLabel} · Day ${st.day}, Y${st.year}</span>
-          <span>|</span>
-          <span>${weatherIcon} ${formatTime(st.minutesOfDay)}</span>
+          <span class="hud-inline">${renderUiSpriteHtml(seasonInfo.icon, 16)} ${seasonInfo.label} · Day ${st.day}, Y${st.year}</span>
+          <span class="hud-sep">|</span>
+          <span class="hud-inline">${renderUiSpriteHtml(weatherInfo.icon, 16)} ${formatTime(st.minutesOfDay)}</span>
         </div>
         <div class="pixel-panel hud-pill gold-pill">
-          💰 ${st.gold}g
+          ${renderUiSpriteHtml("gold", 16)} <span>${st.gold}g</span>
         </div>
         <div class="pixel-panel hud-pill">
-          📍 ${zoneName}
+          ${renderUiSpriteHtml("sign", 16)} <span>${zoneName}</span>
         </div>
       </div>
       <div class="hud-cluster">
         <div class="pixel-panel hud-pill room-pill" id="btn-copy-invite" title="Click to copy invite link">
-          🔗 Code: <strong>${st.roomCode}</strong>
+          <span>Code: <strong>${st.roomCode}</strong></span>
         </div>
-        <button class="pixel-btn small" id="btn-open-bag">🎒 Bag (E)</button>
-        <button class="pixel-btn small secondary" id="btn-open-settings">⚙️</button>
-        <button class="pixel-btn small secondary" id="btn-open-help">?</button>
+        <button class="pixel-btn small hud-btn-inline" id="btn-open-bag">${renderUiSpriteHtml("chest", 15)} <span>Bag (E)</span></button>
+        <button class="pixel-btn small secondary" id="btn-open-settings" title="Settings & Save">Menu</button>
+        <button class="pixel-btn small secondary" id="btn-open-help" title="Controls">?</button>
       </div>
     `;
 
@@ -350,9 +356,10 @@ export class HudManager {
     // Online players list
     const chips: string[] = [];
     st.players?.forEach((p: any) => {
-      const zIcon = p.zone === "farm" ? "🌾" : p.zone === "farmhouse" ? "🏡" : p.zone === "town" ? "🏘️" : "🏖️";
-      const sleepTxt = p.inBed ? " 💤" : "";
-      chips.push(`<div class="player-chip">${zIcon} ${this.esc(p.name)}${sleepTxt}</div>`);
+      const zSprite: UiSpriteKind =
+        p.zone === "farm" ? "carrot" : p.zone === "farmhouse" ? "chest" : p.zone === "town" ? "apple" : "fish";
+      const sleepTxt = p.inBed ? ` <span style="color:#9ed0ff;">Zzz</span>` : "";
+      chips.push(`<div class="player-chip">${renderUiSpriteHtml(zSprite, 14)} <span>${this.esc(p.name)}${sleepTxt}</span></div>`);
     });
     this.playersBar.innerHTML = chips.join("");
 
@@ -388,9 +395,9 @@ export class HudManager {
     const energyPct = Math.max(0, Math.min(100, Math.round(((lp.energy ?? 100) / (lp.maxEnergy || 100)) * 100)));
     const sleepBannerHtml =
       st.sleepingCount > 0
-        ? `<div class="sleep-banner">💤 ${st.sleepingCount}/${st.totalPlayers} players sleeping in farmhouse beds...</div>`
+        ? `<div class="sleep-banner">Zzz ${st.sleepingCount}/${st.totalPlayers} sleeping in bed...</div>`
         : lp.zone === "farmhouse"
-        ? `<div class="sleep-banner">🏡 Walk to a bed & press F (or click) to sleep and end the day</div>`
+        ? `<div class="sleep-banner">Press F near a bed to sleep &amp; save</div>`
         : "";
 
     this.bottomHud.innerHTML = `
@@ -400,7 +407,7 @@ export class HudManager {
         <div class="pixel-panel hotbar-slots">${slotsHtml.join("")}</div>
         <div class="pixel-panel energy-box" title="Energy: ${lp.energy}/${lp.maxEnergy}">
           <div class="energy-track"><div class="energy-fill" style="height:${energyPct}%"></div></div>
-          <span>⚡${lp.energy}</span>
+          <span>EN ${lp.energy}</span>
         </div>
       </div>
     `;
@@ -502,8 +509,8 @@ export class HudManager {
       <div class="modal-backdrop" id="modal-bg">
         <div class="pixel-panel modal-box">
           <div class="modal-header">
-            <h2>🎒 Backpack & Crafting</h2>
-            <button class="pixel-btn small secondary" id="modal-close">✕</button>
+            <h2 class="hud-inline">${renderUiSpriteHtml("chest", 20)} <span>Backpack &amp; Crafting</span></h2>
+            <button class="pixel-btn small secondary" id="modal-close">X</button>
           </div>
           <div class="modal-tabs">
             <button class="pixel-btn small ${tab === "bag" ? "green" : "secondary"}" id="tab-bag">Inventory (36)</button>
@@ -643,7 +650,7 @@ export class HudManager {
               </div>
             `;
           })()
-        : `<div class="list-row"><strong>✨ Your tools are maxed at Gold Tier!</strong></div>`;
+        : `<div class="list-row"><strong>Your tools are maxed at Gold Tier!</strong></div>`;
 
       const animalRows = (["chicken", "cow", "sheep"] as const)
         .map((kind) => {
@@ -665,19 +672,21 @@ export class HudManager {
         .join("");
 
       bodyHtml = `
-        <h3 style="margin:0 0 8px;font-size:14px;">⚒️ Tool Upgrades</h3>
+        <h3 class="hud-inline" style="margin:0 0 8px;font-size:14px;">${renderUiSpriteHtml("pickaxe", 16)} <span>Tool Upgrades</span></h3>
         <div class="shop-list" style="margin-bottom:14px;">${upgradeHtml}</div>
-        <h3 style="margin:0 0 8px;font-size:14px;">🐄 Adopt Farm Animals</h3>
+        <h3 class="hud-inline" style="margin:0 0 8px;font-size:14px;">${renderUiSpriteHtml("egg", 16)} <span>Adopt Farm Animals</span></h3>
         <div class="shop-list">${animalRows}</div>
       `;
     }
+
+    const npcIcon: UiSpriteKind = m.role === "carpenter" ? "pickaxe" : m.role === "fisherman" ? "fish" : "seed";
 
     this.modalHost.innerHTML = `
       <div class="modal-backdrop" id="modal-bg">
         <div class="pixel-panel modal-box">
           <div class="modal-header">
-            <h2>🏪 ${this.esc(m.name)} · 💰 ${st.gold}g</h2>
-            <button class="pixel-btn small secondary" id="modal-close">✕</button>
+            <h2 class="hud-inline">${renderUiSpriteHtml(npcIcon, 20)} <span>${this.esc(m.name)}</span> · ${renderUiSpriteHtml("gold", 18)} <span>${st.gold}g</span></h2>
+            <button class="pixel-btn small secondary" id="modal-close">X</button>
           </div>
           <p style="margin:0 0 10px;font-size:11px;color:#5c3e26;">"${this.esc(m.greeting)}"</p>
           <div class="modal-tabs">
@@ -754,12 +763,12 @@ export class HudManager {
       <div class="modal-backdrop" id="modal-bg">
         <div class="pixel-panel modal-box">
           <div class="modal-header">
-            <h2>📦 Shared Co-op Chest</h2>
-            <button class="pixel-btn small secondary" id="modal-close">✕</button>
+            <h2 class="hud-inline">${renderUiSpriteHtml("chest", 20)} <span>Shared Co-op Chest</span></h2>
+            <button class="pixel-btn small secondary" id="modal-close">X</button>
           </div>
           <div class="modal-body">
             <p style="font-size:11px;color:#5c3e26;margin:0 0 8px;">
-              Click one slot, then click another slot (in Chest or Backpack) to move or stack items. Shift-click quick transfers!
+              Click two slots to move or stack. Shift-click quick-transfers.
             </p>
             <h3 style="margin:0 0 6px;font-size:12px;">Chest Storage (Shared Live)</h3>
             <div class="inv-grid" style="grid-template-columns:repeat(8,46px);margin-bottom:14px;">
@@ -842,16 +851,19 @@ export class HudManager {
             .join("")
         : `<p style="font-size:12px;color:#5c3e26;text-align:center;">No items were placed in the Shipping Bin today.</p>`;
 
+    const nextSeasonInfo = SEASON_META[p.nextSeason] || SEASON_META.spring;
+    const nextWeatherInfo = WEATHER_META[p.nextWeather] || WEATHER_META.sunny;
+
     this.modalHost.innerHTML = `
       <div class="modal-backdrop">
         <div class="pixel-panel modal-box" style="max-width:520px;">
           <div class="modal-header">
-            <h2>🌙 End of ${p.completedSeason.toUpperCase()} Day ${p.completedDay}, Year ${p.completedYear}</h2>
+            <h2 class="hud-inline">${renderUiSpriteHtml("gold_chest", 20)} <span>End of ${p.completedSeason.toUpperCase()} Day ${p.completedDay}, Y${p.completedYear}</span></h2>
           </div>
           <div class="modal-body">
             ${
               p.passedOut
-                ? `<p style="color:#a82d20;font-size:11px;margin:0 0 10px;">It got past 2:00 AM! Everyone drifted home to bed tired (65% energy tomorrow).</p>`
+                ? `<p style="color:#a82d20;font-size:11px;margin:0 0 10px;">Past 2:00 AM! Everyone drifted home tired (65% energy tomorrow).</p>`
                 : ""
             }
             <div class="shop-list" style="margin-bottom:12px;">${linesHtml}</div>
@@ -859,11 +871,11 @@ export class HudManager {
               <strong>Total Shipped Earnings</strong>
               <strong style="font-size:16px;color:#7a4b00;" id="tally-earned">+0g</strong>
             </div>
-            <p style="font-size:12px;margin:10px 0 14px;text-align:center;">
-              Tomorrow: <strong>${SEASON_ICON[p.nextSeason]} Day ${p.nextDay}</strong> · Forecast: <strong>${WEATHER_ICON[p.nextWeather]} ${p.nextWeather}</strong><br/>
-              Shared Treasury: <strong>💰 ${p.newTreasuryGold}g</strong> · <em>Farm Saved!</em>
+            <p style="font-size:12px;margin:10px 0 14px;text-align:center;line-height:1.8;">
+              Tomorrow: <strong class="hud-inline">${renderUiSpriteHtml(nextSeasonInfo.icon, 14)} ${nextSeasonInfo.label} Day ${p.nextDay}</strong> · Forecast: <strong class="hud-inline">${renderUiSpriteHtml(nextWeatherInfo.icon, 14)} ${nextWeatherInfo.label}</strong><br/>
+              Shared Treasury: <strong class="hud-inline">${renderUiSpriteHtml("gold", 14)} ${p.newTreasuryGold}g</strong> · <em>Farm Saved!</em>
             </p>
-            <button class="pixel-btn green" id="btn-summary-ok" style="width:100%;">🌅 Start Next Morning</button>
+            <button class="pixel-btn green" id="btn-summary-ok" style="width:100%;">Start Next Morning</button>
           </div>
         </div>
       </div>
@@ -914,7 +926,7 @@ export class HudManager {
           </div>
           <div class="list-row">
             <span>Mute All Audio</span>
-            <button class="pixel-btn small ${s.muted ? "danger" : "green"}" id="btn-mute-all">${s.muted ? "Muted 🔇" : "Sound On 🔊"}</button>
+            <button class="pixel-btn small ${s.muted ? "danger" : "green"}" id="btn-mute-all">${s.muted ? "Muted" : "Sound On"}</button>
           </div>
         </div>
       `;
@@ -943,9 +955,9 @@ export class HudManager {
           Your farm auto-saves on the server every minute and every night. You can also export a local <code>.json</code> backup anytime or restore one into this room!
         </p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
-          <button class="pixel-btn green" id="btn-export-save">💾 Export Farm Save (.json)</button>
+          <button class="pixel-btn green" id="btn-export-save">Export Farm Save (.json)</button>
           <label class="pixel-btn secondary" style="display:inline-flex;align-items:center;cursor:pointer;">
-            📂 Import Farm Save (.json)
+            Import Farm Save (.json)
             <input type="file" id="inp-import-save" accept=".json" style="display:none;" />
           </label>
         </div>
@@ -968,8 +980,8 @@ export class HudManager {
       <div class="modal-backdrop" id="modal-bg">
         <div class="pixel-panel modal-box" style="max-width:560px;">
           <div class="modal-header">
-            <h2>⚙️ Menu & Settings</h2>
-            <button class="pixel-btn small secondary" id="modal-close">✕</button>
+            <h2>Menu &amp; Settings</h2>
+            <button class="pixel-btn small secondary" id="modal-close">X</button>
           </div>
           <div class="modal-tabs">
             <button class="pixel-btn small ${tab === "audio" ? "green" : "secondary"}" data-mtab="audio">Audio</button>

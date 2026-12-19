@@ -67,7 +67,7 @@ export function createBeachMap(): MapDef {
     { kind: "bench", tx: 10, ty: 10, solid: true, solidW: 2 },
     { kind: "flower_barrel", tx: 22, ty: 9, variant: 4, solid: true },
     { kind: "wood_pile", tx: 29, ty: 9, solid: true },
-    { kind: "sign", tx: 19, ty: 3, solid: true, label: "North -> Meadowbrook Farm" },
+    { kind: "sign", tx: 19, ty: 3, solid: true, label: "North: Meadowbrook Farm" },
     // Natural coastal bushes, driftwood logs, boulders & stepping stones!
     { kind: "bush", tx: 5, ty: 6, variant: 0, solid: true },
     { kind: "bush", tx: 10, ty: 5, variant: 1, solid: true },
@@ -93,7 +93,7 @@ export function createBeachMap(): MapDef {
       textureKey: "npc_fisherman_fin",
       tx: 25,
       ty: 11,
-      greeting: "Ahoy! Cast your rod off the pier—I pay top coin for fresh catches!",
+      greeting: "Fresh catch? I pay +10% for fish!",
     },
   ];
 
@@ -116,7 +116,7 @@ export function createBeachMap(): MapDef {
       tx: 25,
       ty: 11,
       radiusTiles: 2.3,
-      label: "Talk to Fisherman Fin (Sell Fish & Supplies)",
+      label: "Fisherman Fin",
     },
   ];
 

@@ -1,5 +1,6 @@
 import type { FishingBiteOffer } from "@farm/shared";
 import { audioManager } from "../../audio/AudioManager.ts";
+import { renderUiSpriteHtml } from "../../ui/itemIcon.ts";
 
 export type FishingPhase = "idle" | "waiting" | "bite" | "reeling";
 
@@ -45,17 +46,17 @@ export class FishingController {
     this.el.className = "fishing-overlay hidden";
     this.el.innerHTML = `
       <div class="fishing-card pixel-panel">
-        <div class="fishing-title">🎣 Casting...</div>
+        <div class="fishing-title">${renderUiSpriteHtml("rod", 16)} <span>Casting...</span></div>
         <div class="fishing-game-body">
           <div class="fishing-track">
             <div class="fishing-bar"></div>
-            <div class="fishing-fish">🐟</div>
+            <div class="fishing-fish">${renderUiSpriteHtml("fish", 22)}</div>
           </div>
           <div class="fishing-prog-track">
             <div class="fishing-prog-fill"></div>
           </div>
         </div>
-        <div class="fishing-hint">Hold CLICK or SPACE to reel!</div>
+        <div class="fishing-hint">Hold CLICK or SPACE to reel</div>
       </div>
     `;
     hudRoot.appendChild(this.el);
@@ -100,8 +101,8 @@ export class FishingController {
 
     this.el.classList.remove("hidden");
     this.el.classList.add("waiting-mode");
-    this.titleEl.textContent = "🎣 Waiting for a bite...";
-    this.hintEl.textContent = "Wait for '!' (ESC to cancel)";
+    this.titleEl.innerHTML = `${renderUiSpriteHtml("rod", 16)} <span>Waiting...</span>`;
+    this.hintEl.textContent = "Wait for bite (ESC cancels)";
 
     const delay = 1500 + Math.random() * 2400;
     this.waitTimer = window.setTimeout(() => {
@@ -110,7 +111,7 @@ export class FishingController {
       this.onPhaseChange("bite");
       audioManager.playSfx("hop", 0.9, 0);
       audioManager.playSfx("splash_big", 0.75);
-      this.titleEl.textContent = "❗ HIT! CLICK / SPACE!";
+      this.titleEl.innerHTML = `${renderUiSpriteHtml("fish", 16)} <span style="color:#b83324;">HIT! CLICK!</span>`;
       this.hintEl.textContent = "Hook it fast!";
 
       this.biteTimer = window.setTimeout(() => {
@@ -140,7 +141,7 @@ export class FishingController {
     this.holding = true;
 
     this.el.classList.remove("waiting-mode");
-    this.titleEl.textContent = "🎣 Keep fish inside bar!";
+    this.titleEl.innerHTML = `${renderUiSpriteHtml("fish", 16)} <span>Keep inside bar!</span>`;
     this.hintEl.textContent = "Hold CLICK / SPACE to lift";
   }
 

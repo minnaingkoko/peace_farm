@@ -45,14 +45,14 @@ export const DEFAULT_APPEARANCE: Appearance = {
 };
 
 export const EMOTES = [
-  { id: "heart", label: "❤️", text: "Love" },
-  { id: "happy", label: "😊", text: "Happy" },
-  { id: "wave", label: "👋", text: "Hello!" },
-  { id: "crop", label: "🌾", text: "Farm" },
-  { id: "fish", label: "🎣", text: "Fish" },
-  { id: "sleep", label: "💤", text: "Bedtime?" },
-  { id: "sparkle", label: "✨", text: "Nice!" },
-  { id: "question", label: "❓", text: "Huh?" },
+  { id: "love", icon: "flower", text: "Love" },
+  { id: "happy", icon: "sunflower", text: "Happy" },
+  { id: "farm", icon: "carrot", text: "Farm" },
+  { id: "fish", icon: "fish", text: "Fish" },
+  { id: "egg", icon: "egg", text: "Animals" },
+  { id: "wave", badge: "Hi!", text: "Hello!" },
+  { id: "sleep", badge: "Zzz", text: "Bedtime?" },
+  { id: "question", badge: "?", text: "Huh?" },
 ] as const;
 
 export const TOOL_UPGRADES: ToolUpgradeDef[] = [

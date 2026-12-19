@@ -173,7 +173,7 @@ export function createTownMap(): MapDef {
     { kind: "bench", tx: 22, ty: 15, solid: true, solidW: 2 },
     // Festive bunting & readable road sign
     { kind: "bunting", tx: 15, ty: 22 },
-    { kind: "sign", tx: 2, ty: 14, solid: true, label: "West -> Meadowbrook Farm" },
+    { kind: "sign", tx: 2, ty: 14, solid: true, label: "West: Meadowbrook Farm" },
     // Flower planter barrels beside Inn terrace, Fountain, and Market Stalls!
     { kind: "flower_barrel", tx: 11, ty: 11, variant: 1, solid: true },
     { kind: "flower_barrel", tx: 25, ty: 11, variant: 2, solid: true },
@@ -247,7 +247,7 @@ export function createTownMap(): MapDef {
       textureKey: "npc_farmer_bob",
       tx: 15,
       ty: 26,
-      greeting: "Welcome to Blossom Market! Fresh seasonal seeds & supplies ready for your farm.",
+      greeting: "Fresh seasonal seeds & farm goods!",
     },
     {
       id: "npc_lumberjack_jack",
@@ -256,7 +256,7 @@ export function createTownMap(): MapDef {
       textureKey: "npc_lumberjack_jack",
       tx: 6,
       ty: 13,
-      greeting: "Need stronger tools or a new chicken, cow, or sheep for your pasture?",
+      greeting: "Stronger tools or new pasture animals?",
     },
   ];
 
@@ -279,7 +279,7 @@ export function createTownMap(): MapDef {
       tx: 15,
       ty: 26,
       radiusTiles: 2.3,
-      label: "Talk to Farmer Bob (Seeds & Shop)",
+      label: "Farmer Bob",
     },
     {
       id: "shop_jack",
@@ -288,7 +288,7 @@ export function createTownMap(): MapDef {
       tx: 6,
       ty: 13,
       radiusTiles: 2.3,
-      label: "Talk to Blacksmith Jack (Upgrades & Animals)",
+      label: "Blacksmith Jack",
     },
   ];
 

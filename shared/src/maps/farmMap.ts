@@ -142,8 +142,8 @@ export function createFarmMap(): MapDef {
     { kind: "lantern", tx: 13, ty: 30, solid: true },
 
     // Readable wooden direction signs
-    { kind: "sign", tx: 41, ty: 9, solid: true, label: "East -> Blossom Town" },
-    { kind: "sign", tx: 13, ty: 31, solid: true, label: "South -> Sunny Cove Beach" },
+    { kind: "sign", tx: 41, ty: 9, solid: true, label: "East: Blossom Town" },
+    { kind: "sign", tx: 13, ty: 31, solid: true, label: "South: Sunny Cove" },
 
     // Farmyard stone well (2 tiles wide) & Coop/Barn details
     { kind: "well", tx: 18, ty: 7, solid: true, solidW: 2 },
@@ -268,7 +268,7 @@ export function createFarmMap(): MapDef {
       tx: 15,
       ty: 9,
       radiusTiles: 2.0,
-      label: "Shipping Bin (Sell Overnight)",
+      label: "Shipping Bin",
     },
     {
       id: "feed_trough",
@@ -276,7 +276,7 @@ export function createFarmMap(): MapDef {
       tx: 27,
       ty: 15,
       radiusTiles: 2.2,
-      label: "Feed Animals (Use Hay)",
+      label: "Feed Trough",
     },
   ];
 
