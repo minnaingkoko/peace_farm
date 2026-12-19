@@ -44,6 +44,8 @@ async function bootstrap(): Promise<void> {
   net.onToast = (t) => hud.showToast(t.text, t.kind);
   net.onOpenChest = (chestId) => hud.openChest(chestId);
   net.onOpenShop = (info) => hud.openShop(info);
+  net.onShippingBinState = (payload) => hud.openShippingBin(payload);
+  net.onOpenMailbox = (payload) => hud.openMailbox(payload);
   net.onSaveExport = (data) => hud.downloadExportedSave(data);
   net.onDisconnected = () => {
     hud.showToast("Disconnected from farm server. Refresh to reconnect!", "error");

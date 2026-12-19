@@ -1,6 +1,7 @@
 import {
   DEFAULT_APPEARANCE,
   HAIR_COLORS,
+  HAIR_STYLE_NAMES,
   HAIR_STYLES,
   PANTS_COLORS,
   SHIRT_COLORS,
@@ -71,11 +72,15 @@ export class LobbyModal {
             <label>Farmer Name</label>
             <input class="pixel-input" id="lb-name" maxlength="18" value="${this.escapeAttr(this.playerName)}" />
           </div>
+          <div class="preset-row">
+            <button class="pixel-btn small secondary" id="btn-preset-boy">Boy Style</button>
+            <button class="pixel-btn small secondary" id="btn-preset-girl">Girl Style</button>
+          </div>
           <div class="custom-row">
             <span class="lbl">Hair Style</span>
             <div class="cycle-ctrl">
               <button class="pixel-btn small secondary" data-cycle="hairStyle:-1">&lt;</button>
-              <span class="val" id="val-hairStyle">Style ${this.appearance.hairStyle}</span>
+              <span class="val" id="val-hairStyle">${HAIR_STYLE_NAMES[this.appearance.hairStyle] || `Style ${this.appearance.hairStyle}`}</span>
               <button class="pixel-btn small secondary" data-cycle="hairStyle:1">&gt;</button>
             </div>
           </div>
@@ -181,6 +186,32 @@ export class LobbyModal {
       this.playerName = nameInput.value;
     });
 
+    this.root.querySelector("#btn-preset-boy")?.addEventListener("click", () => {
+      audioManager.playSfx("ui_confirm", 0.55);
+      this.applyPreset({
+        hairStyle: 1,
+        hairColor: "Brown",
+        shirtStyle: "farmer",
+        shirtColor: "Blue",
+        pantsColor: "Blue",
+        shoeColor: "Brown",
+        hasHat: true,
+      });
+    });
+
+    this.root.querySelector("#btn-preset-girl")?.addEventListener("click", () => {
+      audioManager.playSfx("ui_confirm", 0.55);
+      this.applyPreset({
+        hairStyle: 5,
+        hairColor: "Ginger",
+        shirtStyle: "farmer",
+        shirtColor: "Pink",
+        pantsColor: "Blue",
+        shoeColor: "Brown",
+        hasHat: false,
+      });
+    });
+
     this.root.querySelectorAll<HTMLButtonElement>("[data-cycle]").forEach((btn) => {
       btn.addEventListener("click", () => {
         audioManager.playSfx("ui_hover", 0.6);
@@ -270,6 +301,18 @@ export class LobbyModal {
     });
   }
 
+  private applyPreset(preset: Appearance): void {
+    this.appearance = { ...preset };
+    (this.root.querySelector("#val-hairStyle") as HTMLElement).textContent =
+      HAIR_STYLE_NAMES[this.appearance.hairStyle] || `Style ${this.appearance.hairStyle}`;
+    (this.root.querySelector("#val-hairColor") as HTMLElement).textContent = this.appearance.hairColor;
+    (this.root.querySelector("#val-shirtStyle") as HTMLElement).textContent = this.appearance.shirtStyle;
+    (this.root.querySelector("#val-shirtColor") as HTMLElement).textContent = this.appearance.shirtColor;
+    (this.root.querySelector("#val-pantsColor") as HTMLElement).textContent = this.appearance.pantsColor;
+    (this.root.querySelector("#btn-toggle-hat") as HTMLElement).textContent = this.appearance.hasHat ? "On" : "Off";
+    this.drawPreview();
+  }
+
   private cycleAppearance(field: keyof Appearance, dir: number): void {
     const step = <T>(arr: readonly T[], current: T): T => {
       const idx = arr.indexOf(current);
@@ -277,7 +320,8 @@ export class LobbyModal {
     };
     if (field === "hairStyle") {
       this.appearance.hairStyle = step(HAIR_STYLES, this.appearance.hairStyle as 1);
-      (this.root.querySelector("#val-hairStyle") as HTMLElement).textContent = `Style ${this.appearance.hairStyle}`;
+      (this.root.querySelector("#val-hairStyle") as HTMLElement).textContent =
+        HAIR_STYLE_NAMES[this.appearance.hairStyle] || `Style ${this.appearance.hairStyle}`;
     } else if (field === "hairColor") {
       this.appearance.hairColor = step(HAIR_COLORS, this.appearance.hairColor as "Brown");
       (this.root.querySelector("#val-hairColor") as HTMLElement).textContent = this.appearance.hairColor;

@@ -425,6 +425,30 @@ input {
   background: linear-gradient(180deg, #9af065 0%, #52b838 100%);
   transition: height 0.2s ease;
 }
+.energy-box.low-energy .energy-fill {
+  background: linear-gradient(180deg, #ffb357 0%, #e04f3d 100%);
+}
+.energy-box.low-energy span {
+  color: #a8281c;
+  font-weight: bold;
+}
+
+.mail-paper {
+  background: #fdf4de;
+  border: 2px solid var(--wood-light);
+  box-shadow: inset 0 0 0 2px #f2e1b8;
+  border-radius: 4px;
+  padding: 14px 16px;
+}
+
+.preset-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.preset-row button {
+  flex: 1;
+}
 
 .held-item-name {
   font-size: 11px;

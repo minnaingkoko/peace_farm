@@ -103,6 +103,8 @@ export interface StaticPropPlacement {
     | "stump_decor"
     | "step_stone"
     | "shipping_bin"
+    | "mailbox"
+    | "farm_bell"
     | "bunting"
     | "fruit_tree"
     | "small_tree"
@@ -131,7 +133,7 @@ export interface NpcPlacement {
 
 export interface InteractSpot {
   id: string;
-  kind: "shipping_bin" | "bed" | "npc" | "feed_trough" | "starter_chest";
+  kind: "shipping_bin" | "mailbox" | "farm_bell" | "bed" | "npc" | "feed_trough" | "starter_chest";
   tx: number;
   ty: number;
   radiusTiles: number;

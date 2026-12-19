@@ -318,10 +318,12 @@ export class BootScene extends Phaser.Scene {
     addFrame("prop_barrels", "barrel_pink", 48, 32, 16, 32);
     addFrame("prop_barrels", "barrel_blue", 80, 32, 16, 32);
 
-    // Stacked firewood pile & fallen rustic logs (Outdoor_Decor.png — clean pixel-tight crops!)
+    // Stacked firewood pile, fallen rustic logs & wrought-iron Farm Bell post!
     addFrame("outdoor_decor", "wood_pile", 0, 192, 16, 32);
     addFrame("outdoor_decor", "log_sprout", 3, 111, 29, 17);
     addFrame("outdoor_decor", "log_plain", 66, 112, 29, 14);
+    addFrame("prop_signs", "sign_tall", 0, 16, 16, 32);
+    addFrame("prop_signs", "hanging_post", 0, 152, 32, 40);
 
     this.createSharedAnimations();
     this.scene.start("TitleScene");

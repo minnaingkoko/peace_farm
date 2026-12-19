@@ -115,8 +115,10 @@ export function createFarmMap(): MapDef {
   const bridges: MapDef["bridges"] = [];
 
   const props: MapDef["props"] = [
-    // Shipping Bin right next to farmhouse front porch!
+    // Shipping Bin, Farmhouse Mailbox & Pasture Farm Bell!
     { kind: "shipping_bin", tx: 15, ty: 9, solid: true, label: "Shipping Bin" },
+    { kind: "mailbox", tx: 5, ty: 10, solid: true, label: "Mailbox" },
+    { kind: "farm_bell", tx: 28, ty: 13, solid: true, label: "Farm Bell" },
 
     // Farmhouse cozy yard details
     { kind: "flower_barrel", tx: 4, ty: 9, variant: 1, solid: true },
@@ -269,6 +271,22 @@ export function createFarmMap(): MapDef {
       ty: 9,
       radiusTiles: 2.0,
       label: "Shipping Bin",
+    },
+    {
+      id: "mailbox",
+      kind: "mailbox",
+      tx: 5,
+      ty: 10,
+      radiusTiles: 2.0,
+      label: "Mailbox",
+    },
+    {
+      id: "farm_bell",
+      kind: "farm_bell",
+      tx: 28,
+      ty: 13,
+      radiusTiles: 2.0,
+      label: "Ring Bell",
     },
     {
       id: "feed_trough",

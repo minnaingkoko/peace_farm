@@ -28,11 +28,19 @@ export const ENERGY_COSTS = {
 } as const;
 
 export const HAIR_STYLES = [1, 2, 3, 4, 5, 6] as const;
+export const HAIR_STYLE_NAMES: Record<number, string> = {
+  1: "Short",
+  2: "Swept",
+  3: "Tuft",
+  4: "Bob",
+  5: "Long",
+  6: "Fluffy",
+};
 export const HAIR_COLORS = ["Brown", "Black", "Blonde", "Ginger", "Grey"] as const;
 export const SHIRT_STYLES = ["farmer", "lumberjack", "og", "royal"] as const;
-export const SHIRT_COLORS = ["Blue", "Red", "Green", "Orange", "Purple", "Black"] as const;
-export const PANTS_COLORS = ["Blue", "Black", "Green", "Red", "Orange", "Purple"] as const;
-export const SHOE_COLORS = ["Brown", "Black", "Blue", "Red", "Green", "White"] as const;
+export const SHIRT_COLORS = ["Blue", "Red", "Green", "Orange", "Pink", "Purple", "Black"] as const;
+export const PANTS_COLORS = ["Blue", "Black", "Green", "Red", "Orange", "Pink", "Purple"] as const;
+export const SHOE_COLORS = ["Brown", "Black", "Blue", "Red", "Green", "Pink", "White"] as const;
 
 export const DEFAULT_APPEARANCE: Appearance = {
   hairStyle: 1,

@@ -20,8 +20,11 @@ export function getShirtPath(style: string, color: string): string {
       return `/assets/sprites/player/chest/lumberjack_shirt/Lumberjack_Shirt_1_${color}.png`;
     case "og":
       return `/assets/sprites/player/chest/og_shirt/Shirt_1_${color}.png`;
-    case "royal":
-      return `/assets/sprites/player/chest/royal_shirt/Royal_Shirt_1_${color}.png`;
+    case "royal": {
+      // Royal_Shirt does not have a Pink variant in pack; map gracefully to Purple
+      const safeColor = color === "Pink" ? "Purple" : color;
+      return `/assets/sprites/player/chest/royal_shirt/Royal_Shirt_1_${safeColor}.png`;
+    }
     case "farmer":
     default:
       return `/assets/sprites/player/chest/farmer_shirt/Farmer_Shirt_1_${color}.png`;

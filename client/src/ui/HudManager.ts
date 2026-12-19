@@ -10,19 +10,24 @@ import {
   TOOL_UPGRADES,
   type ChatBroadcast,
   type DaySummaryPayload,
+  type MailboxPayload,
   type Season,
+  type ShippingBinPayload,
   type ZoneId,
 } from "@farm/shared";
 import type { NetworkManager } from "../net/NetworkManager.ts";
 import { audioManager } from "../audio/AudioManager.ts";
 import { renderItemIconHtml, renderUiSpriteHtml, type UiSpriteKind } from "./itemIcon.ts";
 import { buildNpcConversation, NPC_PROFILES } from "./npcDialog.ts";
+import { getLettersForFarm, markMailRead, type MailLetter } from "./mailboxLetters.ts";
 
 type ActiveModal =
   | { type: "none" }
   | { type: "inventory"; tab: "bag" | "craft" }
   | { type: "dialog"; npcId: string; role: string; name: string; greeting: string; lines: string[]; lineIdx: number }
   | { type: "shop"; npcId: string; role: string; name: string; greeting: string; tab: "buy" | "sell" | "upgrades" }
+  | { type: "shipping_bin"; payload: ShippingBinPayload }
+  | { type: "mailbox"; letters: MailLetter[]; idx: number }
   | { type: "chest"; chestId: string }
   | { type: "day_summary"; payload: DaySummaryPayload }
   | { type: "settings"; tab: "audio" | "controls" | "save" | "credits" };
@@ -154,6 +159,21 @@ export class HudManager {
     this.setModal({ type: "chest", chestId });
   }
 
+  public openShippingBin(payload: ShippingBinPayload): void {
+    if (this.activeModal.type !== "shipping_bin") {
+      audioManager.playSfx("menu_open", 0.6);
+    }
+    this.setModal({ type: "shipping_bin", payload });
+  }
+
+  public openMailbox(payload: MailboxPayload): void {
+    audioManager.playSfx("menu_open", 0.6);
+    const letters = getLettersForFarm(payload);
+    markMailRead(letters.map((l) => l.id));
+    window.dispatchEvent(new CustomEvent("meadowbrook:mail-read"));
+    this.setModal({ type: "mailbox", letters, idx: 0 });
+  }
+
   public openShop(info: { npcId?: string; role: string; name: string; greeting: string }): void {
     audioManager.playSfx("menu_open", 0.55);
     const st = this.net.state;
@@ -237,7 +257,12 @@ export class HudManager {
     requestAnimationFrame(() => {
       this.refreshScheduled = false;
       this.renderHud();
-      if (this.activeModal.type === "inventory" || this.activeModal.type === "chest" || this.activeModal.type === "shop") {
+      if (
+        this.activeModal.type === "inventory" ||
+        this.activeModal.type === "chest" ||
+        this.activeModal.type === "shop" ||
+        this.activeModal.type === "shipping_bin"
+      ) {
         this.renderModal();
       }
     });
@@ -431,7 +456,11 @@ export class HudManager {
     const tierNames = ["", "Copper ", "Iron ", "Gold "];
     const heldLabel = heldDef
       ? `${heldDef.category === "tool" ? tierNames[lp.toolTier || 0] : ""}${heldDef.name}${
-          heldDef.toolKind === "watering_can" ? ` (${lp.waterCharges}/${MAX_WATER_CAN})` : ""
+          heldDef.toolKind === "watering_can"
+            ? ` (${lp.waterCharges}/${MAX_WATER_CAN})`
+            : heldDef.edibleEnergy
+            ? ` (+${heldDef.edibleEnergy} EN · Click/F to Eat)`
+            : ""
         }`
       : "Empty Hands";
 
@@ -454,6 +483,7 @@ export class HudManager {
     }
 
     const energyPct = Math.max(0, Math.min(100, Math.round(((lp.energy ?? 100) / (lp.maxEnergy || 100)) * 100)));
+    const lowEnergy = (lp.energy ?? 100) <= 20;
     const sleepBannerHtml =
       st.sleepingCount > 0
         ? `<div class="sleep-banner">Zzz ${st.sleepingCount}/${st.totalPlayers} sleeping in bed...</div>`
@@ -466,7 +496,7 @@ export class HudManager {
       <div class="held-item-name">${this.esc(heldLabel)}</div>
       <div class="hotbar-wrap">
         <div class="pixel-panel hotbar-slots">${slotsHtml.join("")}</div>
-        <div class="pixel-panel energy-box" title="Energy: ${lp.energy}/${lp.maxEnergy}">
+        <div class="pixel-panel energy-box ${lowEnergy ? "low-energy" : ""}" title="Energy: ${lp.energy}/${lp.maxEnergy}${lowEnergy ? " (Eat food to refill!)" : ""}">
           <div class="energy-track"><div class="energy-fill" style="height:${energyPct}%"></div></div>
           <span>EN ${lp.energy}</span>
         </div>
@@ -496,6 +526,10 @@ export class HudManager {
       this.renderNpcDialog(m);
     } else if (m.type === "shop") {
       this.renderShopModal(m);
+    } else if (m.type === "shipping_bin") {
+      this.renderShippingBinModal(m.payload);
+    } else if (m.type === "mailbox") {
+      this.renderMailboxModal(m);
     } else if (m.type === "chest") {
       this.renderChestModal(m.chestId);
     } else if (m.type === "day_summary") {
@@ -535,10 +569,32 @@ export class HudManager {
           </div>
         `);
       }
+      const selSlot = this.selectedInvSlot !== null ? lp.inventory?.[this.selectedInvSlot] : null;
+      const selDef = selSlot?.itemId ? getItemDef(selSlot.itemId) : undefined;
+      const selBar = selDef
+        ? `
+          <div class="list-row" style="margin-bottom:10px;background:#fbf0d6;">
+            <div class="list-row-left">
+              ${renderItemIconHtml(selDef.id, 28)}
+              <div>
+                <div class="list-row-title">${this.esc(selDef.name)} ${selSlot.qty > 1 ? `x${selSlot.qty}` : ""}</div>
+                <div class="list-row-sub">${this.esc(selDef.description)}${selDef.sellPrice > 0 ? ` · ${selDef.sellPrice}g` : ""}</div>
+              </div>
+            </div>
+            ${
+              selDef.edibleEnergy && selDef.edibleEnergy > 0
+                ? `<button class="pixel-btn small green" id="btn-inv-eat">Eat (+${selDef.edibleEnergy} EN)</button>`
+                : ""
+            }
+          </div>
+        `
+        : "";
+
       bodyHtml = `
-        <p style="font-size:11px;color:#5c3e26;margin:0 0 10px;">
-          Left-click two slots to swap or merge stacks · Right-click a stack to split in half. Top row = Hotbar.
+        <p style="font-size:11px;color:#5c3e26;margin:0 0 8px;">
+          Click two slots to move/stack · Right-click to split · Select food to Eat (+EN). Top row = Hotbar.
         </p>
+        ${selBar}
         <div class="inv-grid">${cells.join("")}</div>
       `;
     } else {
@@ -621,6 +677,143 @@ export class HudManager {
       btn.addEventListener("click", () => {
         this.net.sendCraft(btn.dataset.craft!);
       });
+    });
+
+    this.modalHost.querySelector("#btn-inv-eat")?.addEventListener("click", () => {
+      if (this.selectedInvSlot !== null) {
+        this.net.sendEatItem(this.selectedInvSlot);
+      }
+    });
+  }
+
+  private renderShippingBinModal(payload: ShippingBinPayload): void {
+    const lp = this.net.localPlayer;
+    if (!lp) return;
+
+    const queuedHtml =
+      payload.lines.length > 0
+        ? payload.lines
+            .map(
+              (l) => `
+            <div class="list-row">
+              <div class="list-row-left">
+                ${renderItemIconHtml(l.itemId, 28)}
+                <div>
+                  <div class="list-row-title">${this.esc(l.name)} x${l.qty}</div>
+                  <div class="list-row-sub">${l.unitPrice}g each · Subtotal ${l.totalGold}g</div>
+                </div>
+              </div>
+              <div style="display:flex;gap:4px;">
+                <button class="pixel-btn small secondary" data-unship="${l.itemId}:1">Take 1</button>
+                ${l.qty > 1 ? `<button class="pixel-btn small secondary" data-unship="${l.itemId}:${l.qty}">All</button>` : ""}
+              </div>
+            </div>
+          `
+            )
+            .join("")
+        : `<p style="font-size:11px;color:#5c3e26;margin:4px 0 8px;">Bin is empty. Drop crops, forageables, fish, or farm goods below to sell overnight!</p>`;
+
+    const bagRows: string[] = [];
+    for (let i = 0; i < 36; i++) {
+      const s = lp.inventory?.[i];
+      if (!s?.itemId || s.qty <= 0) continue;
+      const def = getItemDef(s.itemId);
+      if (!def || def.sellPrice <= 0 || def.category === "tool") continue;
+      bagRows.push(`
+        <div class="list-row">
+          <div class="list-row-left">
+            ${renderItemIconHtml(s.itemId, 28)}
+            <div>
+              <div class="list-row-title">${this.esc(def.name)} x${s.qty}</div>
+              <div class="list-row-sub">${def.sellPrice}g each${def.edibleEnergy ? ` · +${def.edibleEnergy} EN` : ""}</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:4px;">
+            <button class="pixel-btn small" data-ship="${i}:1">Ship 1</button>
+            ${s.qty > 1 ? `<button class="pixel-btn small green" data-ship="${i}:${s.qty}">All (${def.sellPrice * s.qty}g)</button>` : ""}
+          </div>
+        </div>
+      `);
+    }
+
+    this.modalHost.innerHTML = `
+      <div class="modal-backdrop" id="modal-bg">
+        <div class="pixel-panel modal-box">
+          <div class="modal-header">
+            <h2 class="hud-inline">${renderUiSpriteHtml("gold_chest", 20)} <span>Shipping Bin</span> · ${renderUiSpriteHtml("gold", 16)} <span>+${payload.totalGold}g tonight</span></h2>
+            <button class="pixel-btn small secondary" id="modal-close">X</button>
+          </div>
+          <div class="modal-body">
+            <h3 style="margin:0 0 6px;font-size:12px;">Queued for Overnight Sale</h3>
+            <div class="shop-list" style="margin-bottom:14px;">${queuedHtml}</div>
+            <h3 style="margin:0 0 6px;font-size:12px;">Drop from Backpack</h3>
+            <div class="shop-list">${bagRows.length > 0 ? bagRows.join("") : `<p style="font-size:11px;color:#5c3e26;">No sellable items in your backpack.</p>`}</div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.bindModalClose();
+    this.modalHost.querySelectorAll<HTMLButtonElement>("[data-ship]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const [idx, qty] = b.dataset.ship!.split(":");
+        audioManager.playSfx("equip", 0.55);
+        this.net.sendShipItem(Number(idx), Number(qty));
+      });
+    });
+    this.modalHost.querySelectorAll<HTMLButtonElement>("[data-unship]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const [itemId, qty] = b.dataset.unship!.split(":");
+        audioManager.playSfx("ui_hover", 0.55);
+        this.net.sendUnshipItem(itemId, Number(qty));
+      });
+    });
+  }
+
+  private renderMailboxModal(m: Extract<ActiveModal, { type: "mailbox" }>): void {
+    const letter = m.letters[m.idx] || m.letters[0];
+    if (!letter) {
+      this.setModal({ type: "none" });
+      return;
+    }
+
+    this.modalHost.innerHTML = `
+      <div class="modal-backdrop" id="modal-bg">
+        <div class="pixel-panel modal-box" style="max-width:480px;">
+          <div class="modal-header">
+            <h2 class="hud-inline">${renderUiSpriteHtml(letter.icon, 18)} <span>${this.esc(letter.subject)}</span></h2>
+            <button class="pixel-btn small secondary" id="modal-close">X</button>
+          </div>
+          <div class="modal-body">
+            <div class="mail-paper">
+              <p style="margin:0 0 12px;font-size:12px;line-height:1.75;color:#2c1a0e;">${this.esc(letter.body)}</p>
+              <div style="text-align:right;font-size:11px;color:#5c3e26;font-weight:bold;">${this.esc(letter.signOff)}</div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;">
+              <span style="font-size:10px;color:#5c3e26;">Letter ${m.idx + 1} of ${m.letters.length}</span>
+              <div style="display:flex;gap:6px;">
+                ${m.letters.length > 1 ? `<button class="pixel-btn small secondary" id="btn-mail-prev">&lt; Prev</button>` : ""}
+                ${m.letters.length > 1 ? `<button class="pixel-btn small secondary" id="btn-mail-next">Next &gt;</button>` : ""}
+                <button class="pixel-btn small green" id="btn-mail-done">Close</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.bindModalClose();
+    this.modalHost.querySelector("#btn-mail-done")?.addEventListener("click", () => {
+      audioManager.playSfx("menu_close", 0.5);
+      this.setModal({ type: "none" });
+    });
+    this.modalHost.querySelector("#btn-mail-prev")?.addEventListener("click", () => {
+      audioManager.playSfx("ui_hover", 0.45);
+      this.setModal({ ...m, idx: (m.idx - 1 + m.letters.length) % m.letters.length });
+    });
+    this.modalHost.querySelector("#btn-mail-next")?.addEventListener("click", () => {
+      audioManager.playSfx("ui_hover", 0.45);
+      this.setModal({ ...m, idx: (m.idx + 1) % m.letters.length });
     });
   }
 

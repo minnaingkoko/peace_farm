@@ -129,6 +129,89 @@ export class JuiceEffects {
     });
   }
 
+  public spawnWaterRipple(x: number, y: number): void {
+    for (let i = 0; i < 2; i++) {
+      const ring = this.scene.add
+        .circle(x, y, 3, 0x8be2ff, 0)
+        .setStrokeStyle(1.4, 0xd8f6ff, 0.9)
+        .setDepth(16050);
+      this.scene.tweens.add({
+        targets: ring,
+        scale: 3.4,
+        alpha: 0,
+        delay: i * 110,
+        duration: 420,
+        ease: "Quad.easeOut",
+        onComplete: () => ring.destroy(),
+      });
+    }
+    this.spawnBurst(x, y, 0x7ad6ff, 10, 26);
+  }
+
+  public spawnBellRing(x: number, y: number): void {
+    for (let i = 0; i < 2; i++) {
+      const ring = this.scene.add
+        .circle(x - 6, y - 18, 4, 0xffe478, 0)
+        .setStrokeStyle(1.5, 0xffe88c, 0.95)
+        .setDepth(16050);
+      this.scene.tweens.add({
+        targets: ring,
+        scale: 5.2,
+        alpha: 0,
+        delay: i * 140,
+        duration: 560,
+        ease: "Cubic.easeOut",
+        onComplete: () => ring.destroy(),
+      });
+    }
+    this.spawnBurst(x - 6, y - 18, 0xffe885, 8, 28);
+  }
+
+  public spawnAnimalPetBubble(x: number, y: number): void {
+    const bg = this.scene.add.rectangle(0, 0, 15, 14, 0xfff7e2, 0.96).setStrokeStyle(1, 0x3b2213);
+    const tail = this.scene.add.rectangle(0, 8, 3, 2, 0xfff7e2, 0.96).setStrokeStyle(1, 0x3b2213);
+    const icon = this.scene.add.image(0, 0, "icon_other", 0).setScale(0.66);
+    const bubble = this.scene.add
+      .container(x, y - 18, [tail, bg, icon])
+      .setDepth(19400)
+      .setScale(0.5);
+    this.scene.tweens.add({
+      targets: bubble,
+      scale: 1,
+      duration: 140,
+      ease: "Back.easeOut",
+      onComplete: () => {
+        this.scene.tweens.add({
+          targets: bubble,
+          y: y - 24,
+          alpha: 0,
+          delay: 900,
+          duration: 380,
+          ease: "Quad.easeIn",
+          onComplete: () => bubble.destroy(),
+        });
+      },
+    });
+  }
+
+  public spawnGrassRustle(x: number, y: number): void {
+    const colors = [0x76c957, 0xfff0a6, 0xffc8dc];
+    for (let i = 0; i < 2; i++) {
+      const f = this.scene.add
+        .rectangle(x + (Math.random() - 0.5) * 8, y + 2, 2, 1.5, colors[Math.floor(Math.random() * colors.length)], 0.85)
+        .setDepth(15500);
+      this.scene.tweens.add({
+        targets: f,
+        x: f.x + (Math.random() - 0.5) * 14,
+        y: f.y - 6 - Math.random() * 5,
+        alpha: 0,
+        duration: 340,
+        ease: "Quad.easeOut",
+        onComplete: () => f.destroy(),
+      });
+    }
+  }
+
   public spawnLeafFlutter(x: number, y: number, species = "oak", count = 4): void {
     const tex = species.includes("birch") ? "leaf_birch" : "leaf_oak";
     if (!this.scene.textures.exists(tex)) return;
@@ -198,6 +281,16 @@ export class JuiceEffects {
         audioManager.playSfx("water_pour", 0.45, 0.08, 1.18, 0.34);
         if (fx.text) this.spawnFloatText(x, y - 6, fx.text, "#8ce0ff");
         break;
+      case "water_refill":
+        this.spawnWaterRipple(x, y);
+        audioManager.playSfx("water_pour", 0.55, 0.06, 1.05, 0.36);
+        this.spawnFloatText(x, y - 10, fx.text || "Refilled!", "#9be8ff");
+        break;
+      case "bell":
+        this.spawnBellRing(x, y);
+        audioManager.playSfx("cozy_coin", 0.72, 0.04, 1.25);
+        this.spawnFloatText(x, y - 22, fx.text || "Ding!", "#ffe88c");
+        break;
       case "plant":
         this.spawnBurst(x, y, 0x96e060, 6, 20);
         audioManager.playSfx("cozy_plant", 0.55, 0.08, 1.08, 0.32);
@@ -234,7 +327,8 @@ export class JuiceEffects {
         audioManager.playSfx("rock_hit", 0.8);
         break;
       case "pet":
-        this.spawnBurst(x, y - 6, 0xff7da0, 8, 26);
+        this.spawnBurst(x, y - 6, 0xff7da0, 8, 24);
+        this.spawnAnimalPetBubble(x, y);
         this.spawnFloatText(x, y - 10, fx.text || "+5", "#ff9bb6");
         audioManager.playSfx("cozy_pet", 0.7);
         break;

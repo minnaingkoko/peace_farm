@@ -34,6 +34,7 @@ import {
   type Facing,
   type FishingBiteOffer,
   type Season,
+  type ShippingBinPayload,
   type Weather,
   type ZoneId,
 } from "@farm/shared";
@@ -434,6 +435,62 @@ export class FarmRoom extends Room {
       splitSlot(p.inventory, msg.slot);
     });
 
+    this.onMessage("eat_item", (client, msg: { slotIdx: number }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || this.summaryPaused) return;
+      const idx = Math.floor(Number(msg.slotIdx));
+      if (idx < 0 || idx >= p.inventory.length) return;
+      this.tryConsumeSlot(client, p, idx);
+    });
+
+    this.onMessage("ship_item", (client, msg: { slotIdx: number; qty?: number }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || this.summaryPaused || p.zone !== "farm") return;
+      const idx = Math.floor(Number(msg.slotIdx));
+      const slot = p.inventory[idx];
+      if (!slot || !slot.itemId || slot.qty <= 0) return;
+      const def = getItemDef(slot.itemId);
+      if (!def || def.sellPrice <= 0 || def.category === "tool") {
+        this.sendToast(client, "Can't ship tools or unsellable items.", "error");
+        return;
+      }
+      const qty = Math.max(1, Math.min(slot.qty, Math.floor(Number(msg.qty) || slot.qty)));
+      const itemId = slot.itemId;
+      consumeFromSlot(p.inventory, idx, qty);
+      this.shippingBin.set(itemId, (this.shippingBin.get(itemId) || 0) + qty);
+      this.state.shippingCount += qty;
+      this.broadcastEffect({
+        zone: "farm",
+        kind: "ship",
+        tx: 15,
+        ty: 9,
+        itemId,
+        qty,
+        text: `Shipped ${qty}x ${def.name}`,
+      });
+      client.send("shipping_bin_state", this.getShippingBinPayload());
+    });
+
+    this.onMessage("unship_item", (client, msg: { itemId: string; qty?: number }) => {
+      const p = this.state.players.get(client.sessionId);
+      if (!p || this.summaryPaused || p.zone !== "farm") return;
+      const itemId = String(msg.itemId || "");
+      const queued = this.shippingBin.get(itemId) || 0;
+      if (queued <= 0) return;
+      const want = Math.max(1, Math.min(queued, Math.floor(Number(msg.qty) || 1)));
+      const leftover = addItem(p.inventory, itemId, want);
+      const taken = want - leftover;
+      if (taken <= 0) {
+        this.sendToast(client, "Inventory full!", "error");
+        return;
+      }
+      const next = queued - taken;
+      if (next <= 0) this.shippingBin.delete(itemId);
+      else this.shippingBin.set(itemId, next);
+      this.state.shippingCount = Math.max(0, this.state.shippingCount - taken);
+      client.send("shipping_bin_state", this.getShippingBinPayload());
+    });
+
     this.onMessage(
       "chest_transfer",
       (client, msg: { chestId: string; from: "player" | "chest"; fromIdx: number; to: "player" | "chest"; toIdx: number }) => {
@@ -818,7 +875,13 @@ export class FarmRoom extends Room {
         const nearWell = zone === "farm" && Math.hypot(tx - 18, ty - 7) <= 1.8;
         if (isWaterTile(zone, tx, ty) || nearWell) {
           p.waterCharges = MAX_WATER_CAN;
-          this.broadcastEffect({ zone, kind: "water", tx, ty, text: "Refilled!" });
+          this.broadcastEffect({
+            zone,
+            kind: "water_refill",
+            tx: nearWell ? 18 : tx,
+            ty: nearWell ? 7 : ty,
+            text: "Refilled!",
+          });
           return;
         }
         if (p.waterCharges <= 0) {
@@ -1041,26 +1104,26 @@ export class FarmRoom extends Room {
       return;
     }
 
-    // 4. EDIBLE ITEMS -> Eat to restore energy (when not clicking interactable)
-    if (def.edibleEnergy && def.edibleEnergy > 0 && p.energy < p.maxEnergy) {
-      // Check if clicking ripe crop first so players don't accidentally eat when harvesting
+    // 4. EDIBLE ITEMS -> Eat to restore energy (check ripe crops & farm props first so we don't eat by mistake!)
+    if (def.edibleEnergy && def.edibleEnergy > 0) {
       const tile = zone === "farm" ? this.state.tilledTiles.get(tileKey(tx, ty)) : undefined;
       if (tile && tile.cropId && tile.stage >= 3) {
         this.harvestCrop(p, tile);
         return;
       }
-      if (consumeFromSlot(p.inventory, p.selectedSlot, 1)) {
-        p.energy = Math.min(p.maxEnergy, p.energy + def.edibleEnergy);
-        this.broadcastEffect({
-          zone,
-          kind: "eat",
-          tx: ptx,
-          ty: pty,
-          x: p.x,
-          y: p.y,
-          text: `+${def.edibleEnergy} Energy`,
-        });
+      if (zone === "farm" && Math.hypot(ptx - 15, pty - 9) <= 2.3 && Math.hypot(tx - 15, ty - 9) <= 1.8) {
+        client.send("shipping_bin_state", this.getShippingBinPayload());
+        return;
       }
+      if (zone === "farm" && Math.hypot(ptx - 5, pty - 10) <= 2.2 && Math.hypot(tx - 5, ty - 10) <= 1.6) {
+        this.sendMailbox(client);
+        return;
+      }
+      if (zone === "farm" && Math.hypot(ptx - 28, pty - 13) <= 2.2 && Math.hypot(tx - 28, ty - 13) <= 1.6) {
+        this.ringFarmBell(client);
+        return;
+      }
+      this.tryConsumeSlot(client, p, p.selectedSlot);
       return;
     }
 
@@ -1068,37 +1131,100 @@ export class FarmRoom extends Room {
     this.handleInteract(client, p, tx, ty);
   }
 
+  private getShippingBinPayload(): ShippingBinPayload {
+    const lines: DaySummaryLine[] = [];
+    let totalGold = 0;
+    this.shippingBin.forEach((qty, itemId) => {
+      if (qty <= 0) return;
+      const def = getItemDef(itemId);
+      const unitPrice = def?.sellPrice || 5;
+      const lineGold = unitPrice * qty;
+      totalGold += lineGold;
+      lines.push({
+        itemId,
+        name: def?.name || itemId,
+        qty,
+        unitPrice,
+        totalGold: lineGold,
+      });
+    });
+    return { lines, totalGold };
+  }
+
+  private sendMailbox(client: Client): void {
+    client.send("open_mailbox", {
+      day: this.state.day,
+      season: this.state.season,
+      year: this.state.year,
+      weather: this.state.weather,
+      farmName: this.state.farmName,
+      gold: this.state.gold,
+      animalsCount: this.state.animals.size,
+    });
+  }
+
+  private ringFarmBell(client: Client): void {
+    let idx = 0;
+    this.state.animals.forEach((ani) => {
+      const targetTx = 28 + (idx % 5);
+      const targetTy = 16 + Math.floor(idx / 5);
+      const nx = targetTx * TILE_SIZE + 8;
+      const ny = Math.min(18, targetTy) * TILE_SIZE + 8;
+      ani.facing = nx >= ani.x ? "right" : "left";
+      ani.x = nx;
+      ani.y = ny;
+      ani.anim = "walk";
+      idx++;
+    });
+    this.broadcastEffect({ zone: "farm", kind: "bell", tx: 28, ty: 13, text: "Ding!" });
+    this.sendToast(client, "Rang the Farm Bell! Animals gathered by the gate.", "good");
+  }
+
+  private tryConsumeSlot(client: Client, p: PlayerState, slotIdx: number): boolean {
+    const slot = p.inventory[slotIdx];
+    if (!slot || !slot.itemId || slot.qty <= 0) return false;
+    const def = getItemDef(slot.itemId);
+    if (!def || !def.edibleEnergy || def.edibleEnergy <= 0) return false;
+    if (p.energy >= p.maxEnergy) {
+      this.sendToast(client, "Energy is already full!", "info");
+      return false;
+    }
+    if (!consumeFromSlot(p.inventory, slotIdx, 1)) return false;
+    const gained = Math.min(def.edibleEnergy, p.maxEnergy - p.energy);
+    p.energy = Math.min(p.maxEnergy, p.energy + def.edibleEnergy);
+    this.broadcastEffect({
+      zone: p.zone as ZoneId,
+      kind: "eat",
+      tx: Math.floor(p.x / TILE_SIZE),
+      ty: Math.floor(p.y / TILE_SIZE),
+      x: p.x,
+      y: p.y,
+      itemId: def.id,
+      text: `+${gained} EN`,
+    });
+    return true;
+  }
+
   private handleInteract(client: Client, p: PlayerState, tx: number, ty: number): void {
     const zone = p.zone as ZoneId;
     const ptx = Math.floor(p.x / TILE_SIZE);
     const pty = Math.floor(p.y / TILE_SIZE);
 
-    // 1. Check Shipping Bin on farm
+    // 1. Check Shipping Bin on farm -> opens Interactive Shipping Bin Preview & Tray!
     if (zone === "farm" && Math.hypot(ptx - 15, pty - 9) <= 2.3 && Math.hypot(tx - 15, ty - 9) <= 1.8) {
-      const slot = p.inventory[p.selectedSlot];
-      if (!slot || !slot.itemId || slot.qty <= 0) {
-        this.sendToast(client, `Shipping Bin (${this.state.shippingCount} items queued for tonight). Hold an item & press F to ship!`, "info");
-        return;
-      }
-      const def = getItemDef(slot.itemId);
-      if (!def || def.sellPrice <= 0 || def.category === "tool") {
-        this.sendToast(client, "You can't ship tools or unsellable items.", "error");
-        return;
-      }
-      const itemId = slot.itemId;
-      const qty = slot.qty;
-      consumeFromSlot(p.inventory, p.selectedSlot, qty);
-      this.shippingBin.set(itemId, (this.shippingBin.get(itemId) || 0) + qty);
-      this.state.shippingCount += qty;
-      this.broadcastEffect({
-        zone: "farm",
-        kind: "ship",
-        tx: 15,
-        ty: 9,
-        itemId,
-        qty,
-        text: `Shipped ${qty}× ${def.name}`,
-      });
+      client.send("shipping_bin_state", this.getShippingBinPayload());
+      return;
+    }
+
+    // 1b. Check Farmhouse Mailbox on farm
+    if (zone === "farm" && Math.hypot(ptx - 5, pty - 10) <= 2.2 && Math.hypot(tx - 5, ty - 10) <= 1.8) {
+      this.sendMailbox(client);
+      return;
+    }
+
+    // 1c. Check Farm Bell by pasture gate
+    if (zone === "farm" && Math.hypot(ptx - 28, pty - 13) <= 2.2 && Math.hypot(tx - 28, ty - 13) <= 1.8) {
+      this.ringFarmBell(client);
       return;
     }
 
@@ -1238,6 +1364,14 @@ export class FarmRoom extends Room {
     );
     if (sign?.label) {
       this.sendToast(client, sign.label, "info");
+      return;
+    }
+
+    // 10. Fallback: if holding an edible snack, pressing F / Right-Click eats it to refill energy!
+    const heldSlot = p.inventory[p.selectedSlot];
+    const heldDef = heldSlot?.itemId ? getItemDef(heldSlot.itemId) : undefined;
+    if (heldDef?.edibleEnergy && heldDef.edibleEnergy > 0) {
+      this.tryConsumeSlot(client, p, p.selectedSlot);
     }
   }
 

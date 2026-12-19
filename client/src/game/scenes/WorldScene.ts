@@ -28,6 +28,7 @@ import { LayeredPlayer } from "../rendering/LayeredPlayer.ts";
 import { LightingWeather } from "../rendering/LightingWeather.ts";
 import { JuiceEffects } from "../rendering/JuiceEffects.ts";
 import { FishingController } from "../minigames/FishingController.ts";
+import { hasUnreadMail } from "../../ui/mailboxLetters.ts";
 
 interface CropVisual {
   sprite: Phaser.GameObjects.Sprite;
@@ -87,6 +88,7 @@ export class WorldScene extends Phaser.Scene {
   private warpCooldownUntil = 0;
   private moveSendAccum = 0;
   private footstepAccum = 0;
+  private rustleCooldownUntil = 0;
   private lastActionTime = 0;
 
   private cursorGraphics!: Phaser.GameObjects.Graphics;
@@ -170,6 +172,9 @@ export class WorldScene extends Phaser.Scene {
 
     this.setupInput();
     this.bindNetworkState();
+    window.addEventListener("meadowbrook:mail-read", () => {
+      this.mapRenderer.setUnreadMail(false);
+    });
 
     // Render initial zone immediately
     const lp = this.net.localPlayer;
@@ -335,7 +340,7 @@ export class WorldScene extends Phaser.Scene {
     if (now - this.lastActionTime < 220) return;
     this.lastActionTime = now;
 
-    // Clicking directly on a nearby villager starts a Stardew conversation instead of swinging a tool!
+    // Clicking directly on a nearby villager or key farm fixture interacts cleanly instead of swinging a tool!
     const ptx = Math.floor(this.localX / TILE_SIZE);
     const pty = Math.floor(this.localY / TILE_SIZE);
     const clickedNpc = MAPS[this.currentZone].npcs.find(
@@ -344,6 +349,19 @@ export class WorldScene extends Phaser.Scene {
     if (clickedNpc) {
       this.net.sendInteract(clickedNpc.tx, clickedNpc.ty);
       return;
+    }
+    if (this.currentZone === "farm") {
+      const farmFixtures: Array<[number, number]> = [
+        [15, 9], // Shipping Bin
+        [5, 10], // Mailbox
+        [28, 13], // Farm Bell
+      ];
+      for (const [fx, fy] of farmFixtures) {
+        if (Math.hypot(fx - tx, fy - ty) <= 1.1 && Math.hypot(fx - ptx, fy - pty) <= 2.2) {
+          this.net.sendInteract(fx, fy);
+          return;
+        }
+      }
     }
 
     const lp = this.net.localPlayer;
@@ -573,6 +591,7 @@ export class WorldScene extends Phaser.Scene {
   private rebuildZoneView(): void {
     const map = MAPS[this.currentZone];
     this.mapRenderer.renderZone(this.currentZone, this.currentSeason);
+    this.refreshMailboxBadge();
     this.applyCameraBounds();
 
     // Clear & rebuild zone-filtered entities
@@ -647,6 +666,21 @@ export class WorldScene extends Phaser.Scene {
     this.refreshWeatherAndLights();
     this.updateMusic();
     this.onHudRefresh?.();
+  }
+
+  private refreshMailboxBadge(): void {
+    const st = this.net.state;
+    if (!st || this.currentZone !== "farm") return;
+    const unread = hasUnreadMail({
+      day: st.day ?? 1,
+      season: (st.season as Season) || "spring",
+      year: st.year ?? 1,
+      weather: (st.weather as Weather) || "sunny",
+      farmName: st.farmName || "Meadowbrook Farm",
+      gold: st.gold ?? 200,
+      animalsCount: st.animals?.size ?? 0,
+    });
+    this.mapRenderer.setUnreadMail(unread);
   }
 
   private refreshWeatherAndLights(): void {
@@ -1033,6 +1067,16 @@ export class WorldScene extends Phaser.Scene {
       if (!this.collidesAt(this.localX, ny)) this.localY = ny;
 
       localVis.setPosition(this.localX, this.localY);
+
+      // Subtle Stardew grass & wildflower rustle when walking through flower patches!
+      const curTileKey = `${Math.floor(this.localX / TILE_SIZE)},${Math.floor(this.localY / TILE_SIZE)}`;
+      if (
+        this.mapRenderer.meadowFlowerCoords.has(curTileKey) &&
+        performance.now() > this.rustleCooldownUntil
+      ) {
+        this.rustleCooldownUntil = performance.now() + 360;
+        this.juice.spawnGrassRustle(this.localX, this.localY);
+      }
 
       // Surface-aware footsteps!
       this.footstepAccum += deltaMs * (this.keys.shift.isDown ? 1.35 : 1);

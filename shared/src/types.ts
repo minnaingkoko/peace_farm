@@ -161,11 +161,27 @@ export interface DaySummaryPayload {
   newTreasuryGold: number;
 }
 
+export interface ShippingBinPayload {
+  lines: DaySummaryLine[];
+  totalGold: number;
+}
+
+export interface MailboxPayload {
+  day: number;
+  season: Season;
+  year: number;
+  weather: Weather;
+  farmName: string;
+  gold: number;
+  animalsCount: number;
+}
+
 export interface EffectBroadcast {
   zone: ZoneId;
   kind:
     | "till"
     | "water"
+    | "water_refill"
     | "plant"
     | "harvest"
     | "chop_hit"
@@ -173,6 +189,7 @@ export interface EffectBroadcast {
     | "mine_hit"
     | "rock_break"
     | "pet"
+    | "bell"
     | "pickup"
     | "craft"
     | "ship"

@@ -6,6 +6,8 @@ import type {
   EffectBroadcast,
   Facing,
   FishingBiteOffer,
+  MailboxPayload,
+  ShippingBinPayload,
 } from "@farm/shared";
 
 const PLAYER_ID_KEY = "meadowbrook_player_id";
@@ -72,6 +74,8 @@ export class NetworkManager {
   public onToast?: (toast: { text: string; kind: "info" | "error" | "good" }) => void;
   public onOpenChest?: (chestId: string) => void;
   public onOpenShop?: (info: { npcId: string; role: string; name: string; greeting: string }) => void;
+  public onShippingBinState?: (payload: ShippingBinPayload) => void;
+  public onOpenMailbox?: (payload: MailboxPayload) => void;
   public onFishOffer?: (offer: FishingBiteOffer) => void;
   public onDaySummary?: (summary: DaySummaryPayload) => void;
   public onDayStarted?: (info: { day: number; season: string; year: number; weather: string }) => void;
@@ -170,6 +174,8 @@ export class NetworkManager {
     room.onMessage("open_shop", (d: { npcId: string; role: string; name: string; greeting: string }) =>
       this.onOpenShop?.(d)
     );
+    room.onMessage("shipping_bin_state", (payload: ShippingBinPayload) => this.onShippingBinState?.(payload));
+    room.onMessage("open_mailbox", (payload: MailboxPayload) => this.onOpenMailbox?.(payload));
     room.onMessage("fish_offer", (offer: FishingBiteOffer) => this.onFishOffer?.(offer));
     room.onMessage("day_summary", (summary: DaySummaryPayload) => this.onDaySummary?.(summary));
     room.onMessage("day_started", (info: any) => this.onDayStarted?.(info));
@@ -222,6 +228,18 @@ export class NetworkManager {
 
   public sendInvSplit(slot: number): void {
     this.room?.send("inv_split", { slot });
+  }
+
+  public sendEatItem(slotIdx: number): void {
+    this.room?.send("eat_item", { slotIdx });
+  }
+
+  public sendShipItem(slotIdx: number, qty?: number): void {
+    this.room?.send("ship_item", { slotIdx, qty });
+  }
+
+  public sendUnshipItem(itemId: string, qty = 1): void {
+    this.room?.send("unship_item", { itemId, qty });
   }
 
   public sendChestTransfer(

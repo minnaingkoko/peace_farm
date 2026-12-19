@@ -62,6 +62,8 @@ export class MapRenderer {
   private staticGroup: Phaser.GameObjects.GameObject[] = [];
   private farmlandSprites = new Map<string, { dry: Phaser.GameObjects.Image; wet: Phaser.GameObjects.Image }>();
   private interiorWindows: Phaser.GameObjects.Image[] = [];
+  private mailboxBadge: Phaser.GameObjects.Container | null = null;
+  public meadowFlowerCoords = new Set<string>();
   public glowLights: GlowLight[] = [];
   public currentZone: ZoneId = "farm";
   public currentSeason: Season = "spring";
@@ -76,12 +78,20 @@ export class MapRenderer {
     }
     this.staticGroup = [];
     this.interiorWindows = [];
+    this.mailboxBadge = null;
+    this.meadowFlowerCoords.clear();
     this.farmlandSprites.forEach((pair) => {
       pair.dry.destroy();
       pair.wet.destroy();
     });
     this.farmlandSprites.clear();
     this.glowLights = [];
+  }
+
+  public setUnreadMail(hasUnread: boolean): void {
+    if (this.mailboxBadge) {
+      this.mailboxBadge.setVisible(hasUnread);
+    }
   }
 
   public updateInteriorWindows(minutesOfDay: number): void {
@@ -105,7 +115,9 @@ export class MapRenderer {
     const map = MAPS[zone];
     const sIdx = SEASON_INDEX[season] || 1;
     const isWinter = season === "winter";
+    const isAutumn = season === "autumn";
     const winterTint = isWinter ? 0xd9ecff : 0xffffff;
+    const seasonalFoliageTint = isWinter ? 0xd9ecff : isAutumn ? 0xf2b96b : 0xffffff;
 
     const tileAt = (x: number, y: number): BaseTile | undefined =>
       y >= 0 && y < map.height && x >= 0 && x < map.width ? map.tiles[y][x] : undefined;
@@ -136,12 +148,16 @@ export class MapRenderer {
               const fCol = (hash >> 3) % 6;
               const fl = this.scene.add.image(px, py, "outdoor_decor", fRow * 9 + fCol).setDepth(1);
               if (isWinter) fl.setAlpha(0.35);
+              else if (isAutumn) fl.setTint(0xf5d496);
               this.staticGroup.push(fl);
+              this.meadowFlowerCoords.add(`${x},${y}`);
             } else if (!farmPlot && mod >= 9 && mod < 16) {
               // Swaying grass blade tuft!
               const g = this.scene.add.sprite(px, py, "anim_grass_1").play("grass_sway_1").setDepth(1);
               if (isWinter) g.setTint(winterTint);
+              else if (isAutumn) g.setTint(0xe8be6e);
               this.staticGroup.push(g);
+              this.meadowFlowerCoords.add(`${x},${y}`);
             } else if (mod >= 16 && mod < (farmPlot ? 21 : 27)) {
               // Soft grass texture blade from Grass_Tiles
               const tuft = this.scene.add
@@ -591,6 +607,30 @@ export class MapRenderer {
           this.staticGroup.push(sp, lbl);
           break;
         }
+        case "mailbox": {
+          // Stardew-inspired cozy farmhouse mailbox right outside the front porch!
+          const post = this.scene.add.image(px, py + 2, "prop_signs", "sign_tall").setOrigin(0.5, 0.88).setDepth(depth);
+          const box = this.scene.add.rectangle(px, py - 15, 11, 7, 0x4b709c).setStrokeStyle(1, 0x1d2b3b).setDepth(depth + 0.5);
+          const roof = this.scene.add.rectangle(px, py - 19, 13, 2, 0x7398c4).setDepth(depth + 0.6);
+          const flag = this.scene.add.rectangle(px + 6, py - 16, 2, 4, 0xe04f3d).setDepth(depth + 0.7);
+          // Crisp static unread letter indicator badge (toggles off once letters are read!)
+          const envBg = this.scene.add.rectangle(0, 0, 12, 9, 0xfff5d6).setStrokeStyle(1, 0x3b2213);
+          const envFlap = this.scene.add.rectangle(0, -1, 8, 1.5, 0xd49a45);
+          const envSeal = this.scene.add.rectangle(0, 1, 2.5, 2.5, 0xd9483b);
+          const badge = this.scene.add.container(px, py - 28, [envBg, envFlap, envSeal]).setDepth(depth + 2);
+          this.mailboxBadge = badge;
+          this.staticGroup.push(post, box, roof, flag, badge);
+          break;
+        }
+        case "farm_bell": {
+          // Rustic wrought-iron Farm Bell post beside the pasture gate (rings to gather all animals!)
+          const post = this.scene.add.image(px + 2, py + 2, "prop_signs", "hanging_post").setOrigin(0.5, 0.9).setDepth(depth);
+          const bellBody = this.scene.add.rectangle(px - 6, py - 21, 7, 6, 0xf2c144).setStrokeStyle(1, 0x5c3712).setDepth(depth + 0.5);
+          const bellRim = this.scene.add.rectangle(px - 6, py - 18, 9, 2, 0xffdf78).setDepth(depth + 0.6);
+          const clapper = this.scene.add.rectangle(px - 6, py - 16, 2, 2, 0x5c3712).setDepth(depth + 0.6);
+          this.staticGroup.push(post, bellBody, bellRim, clapper);
+          break;
+        }
         case "lantern": {
           const sp = this.scene.add.sprite(px, py + 2, "lantern_posts", 0).play("lantern_flicker").setOrigin(0.5, 0.92).setDepth(depth);
           this.staticGroup.push(sp);
@@ -701,14 +741,14 @@ export class MapRenderer {
         case "fruit_tree": {
           const keys = ["tree_apple", "tree_peach", "tree_cherry"];
           const sp = this.scene.add.image(px, py + 2, keys[(p.variant ?? 0) % keys.length]).setOrigin(0.5, 0.92).setDepth(depth);
-          if (isWinter) sp.setTint(winterTint);
+          if (seasonalFoliageTint !== 0xffffff) sp.setTint(seasonalFoliageTint);
           this.staticGroup.push(sp);
           break;
         }
         case "small_tree": {
           const key = (p.variant ?? 0) % 2 === 0 ? "tree_med_oak" : "tree_med_birch";
           const sp = this.scene.add.sprite(px, py + 2, key, 1).setOrigin(0.5, 0.9).setDepth(depth);
-          if (isWinter) sp.setTint(winterTint);
+          if (seasonalFoliageTint !== 0xffffff) sp.setTint(seasonalFoliageTint);
           this.staticGroup.push(sp);
           break;
         }
@@ -797,6 +837,9 @@ export class MapRenderer {
           const anim = (p.variant ?? 0) % 2 === 0 ? "flower_sway_1" : "flower_sway_2";
           const tex = (p.variant ?? 0) % 2 === 0 ? "anim_flower_1" : "anim_flower_2";
           const sp = this.scene.add.sprite(px, py - 6, tex).play(anim).setDepth(3);
+          if (isWinter) sp.setTint(winterTint).setAlpha(0.5);
+          else if (isAutumn) sp.setTint(0xf5d496);
+          this.meadowFlowerCoords.add(`${p.tx},${p.ty}`);
           this.staticGroup.push(sp);
           break;
         }
@@ -839,7 +882,7 @@ export class MapRenderer {
             .sprite(px, py - 2, "outdoor_decor", frames[(p.variant ?? 0) % frames.length])
             .setOrigin(0.5, 0.82)
             .setDepth(depth);
-          if (isWinter) sp.setTint(winterTint);
+          if (seasonalFoliageTint !== 0xffffff) sp.setTint(seasonalFoliageTint);
           this.staticGroup.push(sp);
           break;
         }
