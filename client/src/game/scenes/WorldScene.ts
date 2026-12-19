@@ -335,6 +335,17 @@ export class WorldScene extends Phaser.Scene {
     if (now - this.lastActionTime < 220) return;
     this.lastActionTime = now;
 
+    // Clicking directly on a nearby villager starts a Stardew conversation instead of swinging a tool!
+    const ptx = Math.floor(this.localX / TILE_SIZE);
+    const pty = Math.floor(this.localY / TILE_SIZE);
+    const clickedNpc = MAPS[this.currentZone].npcs.find(
+      (n) => Math.hypot(n.tx - tx, n.ty - ty) <= 1.25 && Math.hypot(n.tx - ptx, n.ty - pty) <= 2.8
+    );
+    if (clickedNpc) {
+      this.net.sendInteract(clickedNpc.tx, clickedNpc.ty);
+      return;
+    }
+
     const lp = this.net.localPlayer;
     if (!lp) return;
     const slot = lp.inventory?.[lp.selectedSlot];
@@ -1110,6 +1121,7 @@ export class WorldScene extends Phaser.Scene {
     this.cursorGraphics.clear();
     if (this.isModalOpen || this.fishing.phase !== "idle") {
       this.promptText.setVisible(false);
+      if (this.game.canvas) this.game.canvas.style.cursor = "default";
       return;
     }
 
@@ -1120,8 +1132,17 @@ export class WorldScene extends Phaser.Scene {
     const ptx = Math.floor(this.localX / TILE_SIZE);
     const pty = Math.floor(this.localY / TILE_SIZE);
     const inRange = Math.hypot(tx - ptx, ty - pty) <= 2.6;
+    const map = MAPS[this.currentZone];
 
-    if (inRange) {
+    // Show subtle pointer cursor when hovering a nearby villager (no overlapping text box!)
+    const hoveringNpc = map.npcs.some(
+      (n) => Math.hypot(n.tx - tx, n.ty - ty) <= 1.25 && Math.hypot(n.tx - ptx, n.ty - pty) <= 2.8
+    );
+    if (this.game.canvas) {
+      this.game.canvas.style.cursor = hoveringNpc ? "pointer" : "default";
+    }
+
+    if (inRange && !hoveringNpc) {
       const lp = this.net.localPlayer;
       const slot = lp?.inventory?.[lp.selectedSlot];
       const def = slot?.itemId ? getItemDef(slot.itemId) : undefined;
@@ -1190,20 +1211,20 @@ export class WorldScene extends Phaser.Scene {
       }
     }
 
-    // Nearby context interact prompt!
-    const map = MAPS[this.currentZone];
+    // Nearby context interact prompt (skip NPCs so nothing ever overlaps their nameplate!)
     let nearestLabel = "";
     let nearestX = 0;
     let nearestY = 0;
     let bestD = 999;
 
     for (const spot of map.interactSpots) {
+      if (spot.kind === "npc") continue;
       const d = Math.hypot(ptx - spot.tx, pty - spot.ty);
       if (d <= spot.radiusTiles && d < bestD) {
         bestD = d;
-        nearestLabel = spot.kind === "npc" ? "[F] Talk" : `[F] ${spot.label}`;
+        nearestLabel = `[F] ${spot.label}`;
         nearestX = spot.tx * TILE_SIZE + 8;
-        nearestY = spot.kind === "npc" ? spot.ty * TILE_SIZE + 24 : spot.ty * TILE_SIZE - 8;
+        nearestY = spot.ty * TILE_SIZE - 8;
       }
     }
 

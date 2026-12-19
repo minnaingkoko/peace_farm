@@ -16,11 +16,13 @@ import {
 import type { NetworkManager } from "../net/NetworkManager.ts";
 import { audioManager } from "../audio/AudioManager.ts";
 import { renderItemIconHtml, renderUiSpriteHtml, type UiSpriteKind } from "./itemIcon.ts";
+import { buildNpcConversation, NPC_PROFILES } from "./npcDialog.ts";
 
 type ActiveModal =
   | { type: "none" }
   | { type: "inventory"; tab: "bag" | "craft" }
-  | { type: "shop"; role: string; name: string; greeting: string; tab: "buy" | "sell" | "upgrades" }
+  | { type: "dialog"; npcId: string; role: string; name: string; greeting: string; lines: string[]; lineIdx: number }
+  | { type: "shop"; npcId: string; role: string; name: string; greeting: string; tab: "buy" | "sell" | "upgrades" }
   | { type: "chest"; chestId: string }
   | { type: "day_summary"; payload: DaySummaryPayload }
   | { type: "settings"; tab: "audio" | "controls" | "save" | "credits" };
@@ -59,6 +61,10 @@ export class HudManager {
   private selectedChestSource: { side: "player" | "chest"; idx: number } | null = null;
   private inGame = false;
   private refreshScheduled = false;
+  private dialogTypeTimer: number | null = null;
+  private dialogPortraitTimer: number | null = null;
+  private dialogTypingDone = true;
+  private dialogFullText = "";
 
   constructor(root: HTMLElement, net: NetworkManager, onModalToggle: (open: boolean) => void) {
     this.root = root;
@@ -148,10 +154,55 @@ export class HudManager {
     this.setModal({ type: "chest", chestId });
   }
 
-  public openShop(info: { role: string; name: string; greeting: string }): void {
-    audioManager.playSfx("menu_open", 0.65);
+  public openShop(info: { npcId?: string; role: string; name: string; greeting: string }): void {
+    audioManager.playSfx("menu_open", 0.55);
+    const st = this.net.state;
+    const npcId =
+      info.npcId ||
+      (info.role === "carpenter"
+        ? "npc_lumberjack_jack"
+        : info.role === "fisherman"
+        ? "npc_fisherman_fin"
+        : "npc_farmer_bob");
+    const lines = buildNpcConversation(npcId, {
+      season: (st?.season as Season) || "spring",
+      weather: (st?.weather as "sunny" | "rain" | "windy" | "snow") || "sunny",
+      minutesOfDay: st?.minutesOfDay ?? 480,
+      farmName: st?.farmName || "Meadowbrook Farm",
+    });
+    this.setModal({
+      type: "dialog",
+      npcId,
+      role: info.role,
+      name: info.name,
+      greeting: info.greeting,
+      lines,
+      lineIdx: 0,
+    });
+  }
+
+  private openShopDirectly(info: { npcId: string; role: string; name: string; greeting: string }): void {
+    audioManager.playSfx("ui_confirm", 0.55);
     const defaultTab = info.role === "carpenter" ? "upgrades" : info.role === "fisherman" ? "sell" : "buy";
-    this.setModal({ type: "shop", role: info.role, name: info.name, greeting: info.greeting, tab: defaultTab });
+    this.setModal({
+      type: "shop",
+      npcId: info.npcId,
+      role: info.role,
+      name: info.name,
+      greeting: info.greeting,
+      tab: defaultTab,
+    });
+  }
+
+  private clearDialogTimers(): void {
+    if (this.dialogTypeTimer !== null) {
+      window.clearInterval(this.dialogTypeTimer);
+      this.dialogTypeTimer = null;
+    }
+    if (this.dialogPortraitTimer !== null) {
+      window.clearInterval(this.dialogPortraitTimer);
+      this.dialogPortraitTimer = null;
+    }
   }
 
   public openDaySummary(payload: DaySummaryPayload): void {
@@ -193,7 +244,11 @@ export class HudManager {
   }
 
   private setModal(m: ActiveModal): void {
+    this.clearDialogTimers();
     this.activeModal = m;
+    const isDialog = m.type === "dialog";
+    this.bottomHud.classList.toggle("hidden", isDialog);
+    this.chatPanel.classList.toggle("hidden", isDialog);
     this.onModalToggle(m.type !== "none");
     this.renderModal();
   }
@@ -230,6 +285,12 @@ export class HudManager {
       }
 
       if (focusedInput) return;
+
+      if (this.activeModal.type === "dialog" && (e.code === "Space" || e.key.toLowerCase() === "f")) {
+        e.preventDefault();
+        this.advanceOrRevealDialog();
+        return;
+      }
 
       if (e.key.toLowerCase() === "e") {
         if (this.activeModal.type === "inventory") {
@@ -431,6 +492,8 @@ export class HudManager {
 
     if (m.type === "inventory") {
       this.renderInventoryModal(m.tab);
+    } else if (m.type === "dialog") {
+      this.renderNpcDialog(m);
     } else if (m.type === "shop") {
       this.renderShopModal(m);
     } else if (m.type === "chest") {
@@ -561,6 +624,107 @@ export class HudManager {
     });
   }
 
+  private advanceOrRevealDialog(): void {
+    const m = this.activeModal;
+    if (m.type !== "dialog") return;
+    const textEl = this.modalHost.querySelector("#npc-dialog-text") as HTMLElement | null;
+    if (!this.dialogTypingDone && textEl) {
+      if (this.dialogTypeTimer !== null) {
+        window.clearInterval(this.dialogTypeTimer);
+        this.dialogTypeTimer = null;
+      }
+      textEl.textContent = this.dialogFullText;
+      this.dialogTypingDone = true;
+      return;
+    }
+    audioManager.playSfx("ui_hover", 0.45);
+    const nextIdx = (m.lineIdx + 1) % m.lines.length;
+    this.setModal({ ...m, lineIdx: nextIdx });
+  }
+
+  private renderNpcDialog(m: Extract<ActiveModal, { type: "dialog" }>): void {
+    const profile = NPC_PROFILES[m.npcId] || NPC_PROFILES.npc_farmer_bob;
+    const line = m.lines[m.lineIdx] || m.greeting;
+    this.dialogFullText = line;
+    this.dialogTypingDone = false;
+
+    this.modalHost.innerHTML = `
+      <div class="dialog-backdrop" id="modal-bg">
+        <div class="pixel-panel stardew-dialog">
+          <div class="dialog-portrait-col">
+            <div class="dialog-portrait-frame" style="background:${profile.portraitBg};">
+              <canvas class="dialog-portrait-canvas" id="npc-portrait-canvas" width="64" height="64"></canvas>
+            </div>
+            <div class="dialog-npc-name">${this.esc(m.name)}</div>
+            <div class="dialog-npc-role">${this.esc(profile.roleTitle)}</div>
+          </div>
+          <div class="dialog-content-col">
+            <div class="dialog-speech-box" id="dialog-speech-box" title="Click or press Space to continue">
+              <p class="dialog-speech-text" id="npc-dialog-text"></p>
+              <span class="dialog-page-hint">${m.lineIdx + 1}/${m.lines.length}</span>
+            </div>
+            <div class="dialog-actions">
+              <button class="pixel-btn small secondary" id="btn-dialog-chat">Chat</button>
+              <button class="pixel-btn small green hud-btn-inline" id="btn-dialog-shop">${renderUiSpriteHtml(profile.shopIcon, 15)} <span>${this.esc(profile.shopButtonLabel)}</span></button>
+              <button class="pixel-btn small secondary" id="modal-close">Bye</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // Animate villager pixel portrait cleanly (row 0 idle-down frames 0..5)
+    const canvas = this.modalHost.querySelector("#npc-portrait-canvas") as HTMLCanvasElement | null;
+    const ctx = canvas?.getContext("2d");
+    if (canvas && ctx) {
+      const img = new Image();
+      img.src = profile.spritePath;
+      let frame = 0;
+      const draw = () => {
+        if (!img.complete || img.naturalWidth <= 0) return;
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, 64, 64);
+        // Crop cleanly around head & upper shoulders of 64x64 sprite frame
+        ctx.drawImage(img, frame * 64 + 18, 14, 28, 28, 0, 0, 64, 64);
+      };
+      img.onload = draw;
+      draw();
+      this.dialogPortraitTimer = window.setInterval(() => {
+        frame = (frame + 1) % 6;
+        draw();
+      }, 210);
+    }
+
+    // Smooth Stardew-style typewriter reveal
+    const textEl = this.modalHost.querySelector("#npc-dialog-text") as HTMLElement | null;
+    let shown = 0;
+    this.dialogTypeTimer = window.setInterval(() => {
+      if (!textEl) return;
+      shown += 2;
+      if (shown >= line.length) {
+        textEl.textContent = line;
+        this.dialogTypingDone = true;
+        if (this.dialogTypeTimer !== null) {
+          window.clearInterval(this.dialogTypeTimer);
+          this.dialogTypeTimer = null;
+        }
+      } else {
+        textEl.textContent = line.slice(0, shown);
+      }
+    }, 22);
+
+    this.bindModalClose();
+    this.modalHost.querySelector("#dialog-speech-box")?.addEventListener("click", () => {
+      this.advanceOrRevealDialog();
+    });
+    this.modalHost.querySelector("#btn-dialog-chat")?.addEventListener("click", () => {
+      this.advanceOrRevealDialog();
+    });
+    this.modalHost.querySelector("#btn-dialog-shop")?.addEventListener("click", () => {
+      this.openShopDirectly({ npcId: m.npcId, role: m.role, name: m.name, greeting: m.greeting });
+    });
+  }
+
   private renderShopModal(m: Extract<ActiveModal, { type: "shop" }>): void {
     const st = this.net.state;
     const lp = this.net.localPlayer;
@@ -686,9 +850,11 @@ export class HudManager {
         <div class="pixel-panel modal-box">
           <div class="modal-header">
             <h2 class="hud-inline">${renderUiSpriteHtml(npcIcon, 20)} <span>${this.esc(m.name)}</span> · ${renderUiSpriteHtml("gold", 18)} <span>${st.gold}g</span></h2>
-            <button class="pixel-btn small secondary" id="modal-close">X</button>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button class="pixel-btn small secondary" id="btn-shop-talk">Talk</button>
+              <button class="pixel-btn small secondary" id="modal-close">X</button>
+            </div>
           </div>
-          <p style="margin:0 0 10px;font-size:11px;color:#5c3e26;">"${this.esc(m.greeting)}"</p>
           <div class="modal-tabs">
             ${m.role !== "carpenter" ? `<button class="pixel-btn small ${m.tab === "buy" ? "green" : "secondary"}" data-stab="buy">Buy Seeds & Goods</button>` : ""}
             <button class="pixel-btn small ${m.tab === "sell" ? "green" : "secondary"}" data-stab="sell">Sell Items${bonusFish ? " (+10% Fish)" : ""}</button>
@@ -700,6 +866,9 @@ export class HudManager {
     `;
 
     this.bindModalClose();
+    this.modalHost.querySelector("#btn-shop-talk")?.addEventListener("click", () => {
+      this.openShop({ npcId: m.npcId, role: m.role, name: m.name, greeting: m.greeting });
+    });
     this.modalHost.querySelectorAll<HTMLButtonElement>("[data-stab]").forEach((b) => {
       b.addEventListener("click", () => {
         audioManager.playSfx("ui_hover", 0.5);

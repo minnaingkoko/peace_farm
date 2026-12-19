@@ -755,6 +755,22 @@ export class FarmRoom extends Room {
     const zone = p.zone as ZoneId;
     const ptx = Math.floor(p.x / TILE_SIZE);
     const pty = Math.floor(p.y / TILE_SIZE);
+    if (Math.hypot(tx - ptx, ty - pty) > 2.8) return;
+
+    // Clicking on a nearby NPC always opens their conversation instead of swinging a tool!
+    const clickedNpc = MAPS[zone].npcs.find(
+      (n) => Math.hypot(n.tx - tx, n.ty - ty) <= 1.25 && Math.hypot(n.tx - ptx, n.ty - pty) <= 2.8
+    );
+    if (clickedNpc) {
+      client.send("open_shop", {
+        npcId: clickedNpc.id,
+        role: clickedNpc.role,
+        name: clickedNpc.name,
+        greeting: clickedNpc.greeting,
+      });
+      return;
+    }
+
     if (Math.hypot(tx - ptx, ty - pty) > 2.6) return;
 
     const slot = p.inventory[p.selectedSlot];
