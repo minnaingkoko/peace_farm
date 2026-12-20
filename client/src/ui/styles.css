@@ -583,6 +583,25 @@ input {
   gap: 5px;
   pointer-events: none;
 }
+
+.reconnect-banner {
+  position: fixed;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  background: #5c1e16;
+  color: #fff6dc;
+  border: 2px solid #f5b963;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  font-size: 11px;
+  z-index: 950;
+  pointer-events: auto;
+}
 .chat-header-row {
   display: flex;
   align-items: center;

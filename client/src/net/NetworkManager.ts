@@ -82,6 +82,20 @@ export class NetworkManager {
   public onDayStarted?: (info: { day: number; season: string; year: number; weather: string }) => void;
   public onSaveExport?: (data: unknown) => void;
   public onDisconnected?: (code: number) => void;
+  public onReconnected?: () => void;
+
+  private lastConnectOpts: {
+    roomCode: string;
+    farmName?: string;
+    name: string;
+    appearance: Appearance;
+  } | null = null;
+  private reconnecting = false;
+  private intentionalLeave = false;
+
+  public get isConnected(): boolean {
+    return !!this.room && !!this.room.connection?.isOpen;
+  }
 
   constructor() {
     this.client = new Client(getWsEndpoint());
@@ -133,12 +147,15 @@ export class NetworkManager {
     name: string;
     appearance: Appearance;
   }): Promise<Room<any>> {
+    this.lastConnectOpts = { ...opts };
     if (this.room) {
+      this.intentionalLeave = true;
       try {
         await this.room.leave();
       } catch {
         // ignore
       }
+      this.intentionalLeave = false;
     }
 
     const playerId = getOrCreatePlayerId();
@@ -182,9 +199,26 @@ export class NetworkManager {
     room.onMessage("day_summary", (summary: DaySummaryPayload) => this.onDaySummary?.(summary));
     room.onMessage("day_started", (info: any) => this.onDayStarted?.(info));
     room.onMessage("save_export", (data: unknown) => this.onSaveExport?.(data));
-    room.onLeave((code) => this.onDisconnected?.(code));
+    room.onLeave((code) => {
+      if (this.intentionalLeave) return;
+      this.onDisconnected?.(code);
+    });
 
     return room;
+  }
+
+  public async tryReconnect(): Promise<boolean> {
+    if (!this.lastConnectOpts || this.reconnecting || this.isConnected) return this.isConnected;
+    this.reconnecting = true;
+    try {
+      await this.connectToFarm(this.lastConnectOpts);
+      this.onReconnected?.();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      this.reconnecting = false;
+    }
   }
 
   public get sessionId(): string {
@@ -200,48 +234,57 @@ export class NetworkManager {
     return this.room.state.players.get(this.room.sessionId) || null;
   }
 
+  private safeSend(type: string, data?: unknown): void {
+    if (!this.isConnected) return;
+    try {
+      this.room!.send(type, data);
+    } catch {
+      // ignore transient socket errors while reconnecting
+    }
+  }
+
   public sendMove(zone: string, x: number, y: number, facing: Facing, moving: boolean): void {
-    this.room?.send("move", { zone, x, y, facing, moving });
+    this.safeSend("move", { zone, x, y, facing, moving });
   }
 
   public sendWarp(warpId: string): void {
-    this.room?.send("warp", { warpId });
+    this.safeSend("warp", { warpId });
   }
 
   public sendSelectSlot(slot: number): void {
-    this.room?.send("select_slot", { slot });
+    this.safeSend("select_slot", { slot });
   }
 
   public sendUseItem(tx: number, ty: number, facing: Facing): void {
-    this.room?.send("use_item", { tx, ty, facing });
+    this.safeSend("use_item", { tx, ty, facing });
   }
 
   public sendInteract(tx: number, ty: number): void {
-    this.room?.send("interact", { tx, ty });
+    this.safeSend("interact", { tx, ty });
   }
 
   public sendPickup(dropId: string): void {
-    this.room?.send("pickup", { dropId });
+    this.safeSend("pickup", { dropId });
   }
 
   public sendInvMove(from: number, to: number): void {
-    this.room?.send("inv_move", { from, to });
+    this.safeSend("inv_move", { from, to });
   }
 
   public sendInvSplit(slot: number): void {
-    this.room?.send("inv_split", { slot });
+    this.safeSend("inv_split", { slot });
   }
 
   public sendEatItem(slotIdx: number): void {
-    this.room?.send("eat_item", { slotIdx });
+    this.safeSend("eat_item", { slotIdx });
   }
 
   public sendShipItem(slotIdx: number, qty?: number): void {
-    this.room?.send("ship_item", { slotIdx, qty });
+    this.safeSend("ship_item", { slotIdx, qty });
   }
 
   public sendUnshipItem(itemId: string, qty = 1): void {
-    this.room?.send("unship_item", { itemId, qty });
+    this.safeSend("unship_item", { itemId, qty });
   }
 
   public sendChestTransfer(
@@ -251,31 +294,31 @@ export class NetworkManager {
     to: "player" | "chest",
     toIdx: number
   ): void {
-    this.room?.send("chest_transfer", { chestId, from, fromIdx, to, toIdx });
+    this.safeSend("chest_transfer", { chestId, from, fromIdx, to, toIdx });
   }
 
   public sendCraft(recipeId: string): void {
-    this.room?.send("craft", { recipeId });
+    this.safeSend("craft", { recipeId });
   }
 
   public sendShopBuy(itemId: string, qty = 1): void {
-    this.room?.send("shop_buy", { itemId, qty });
+    this.safeSend("shop_buy", { itemId, qty });
   }
 
   public sendShopSell(slotIndex: number, qty?: number, bonusFish = false): void {
-    this.room?.send("shop_sell", { slotIndex, qty, bonusFish });
+    this.safeSend("shop_sell", { slotIndex, qty, bonusFish });
   }
 
   public sendUpgradeTool(): void {
-    this.room?.send("upgrade_tool", {});
+    this.safeSend("upgrade_tool", {});
   }
 
   public sendBuyAnimal(kind: "chicken" | "cow" | "sheep"): void {
-    this.room?.send("buy_animal", { kind });
+    this.safeSend("buy_animal", { kind });
   }
 
   public sendFishCast(tx: number, ty: number): void {
-    this.room?.send("fish_cast", { tx, ty });
+    this.safeSend("fish_cast", { tx, ty });
   }
 
   public sendFishResolve(success: boolean): void {

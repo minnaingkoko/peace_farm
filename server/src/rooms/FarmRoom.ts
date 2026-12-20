@@ -1102,6 +1102,24 @@ export class FarmRoom extends Room {
       }
       if (!isInBounds(zone, tx, ty) || isStaticSolidTile(zone, tx, ty)) return;
       if (this.findWorldObjectAt(zone, tx, ty)) return;
+      // Never place solid crafted objects on top of any player (prevents trapping yourself or friends!)
+      if (def.placeableKind !== "stone_path") {
+        const minX = tx * TILE_SIZE;
+        const maxX = (tx + 1) * TILE_SIZE;
+        const minY = ty * TILE_SIZE;
+        const maxY = (ty + 1) * TILE_SIZE;
+        let blockedByPlayer = false;
+        this.state.players.forEach((other) => {
+          if (other.zone !== zone) return;
+          if (other.x + 5 > minX && other.x - 5 < maxX && other.y + 5 > minY && other.y - 3 < maxY) {
+            blockedByPlayer = true;
+          }
+        });
+        if (blockedByPlayer) {
+          this.sendToast(client, "Step aside before placing that here!", "info");
+          return;
+        }
+      }
       // Don't place solid items on crops
       if (def.placeableKind !== "stone_path" && this.state.tilledTiles.get(tileKey(tx, ty))?.cropId) {
         this.sendToast(client, "Can't place on top of crops!", "error");

@@ -241,7 +241,11 @@ export class WorldScene extends Phaser.Scene {
     this.input.mouse?.disableContextMenu();
 
     this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
-      if (this.isModalOpen || this.isInputFocused() || this.fishing.phase !== "idle") return;
+      // Clicking the game canvas ALWAYS releases focus from chat/HUD inputs so keys & clicks never stay frozen!
+      if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+        document.activeElement.blur();
+      }
+      if (this.isModalOpen || this.fishing.phase !== "idle") return;
       const worldPt = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
       const tx = Math.floor(worldPt.x / TILE_SIZE);
       const ty = Math.floor(worldPt.y / TILE_SIZE);
@@ -271,7 +275,8 @@ export class WorldScene extends Phaser.Scene {
       if (this.isModalOpen || this.isInputFocused() || this.fishing.phase !== "idle") return;
       const ptx = Math.floor(this.localX / TILE_SIZE);
       const pty = Math.floor(this.localY / TILE_SIZE);
-      const nearbyDoor = findDoorWarpNear(this.currentZone, ptx, pty, 1.55);
+      const doorRadius = MAPS[this.currentZone]?.isIndoor ? 1.55 : 1.95;
+      const nearbyDoor = findDoorWarpNear(this.currentZone, ptx, pty, doorRadius);
       if (nearbyDoor) {
         this.triggerDoorWarp(nearbyDoor);
         return;
@@ -369,19 +374,24 @@ export class WorldScene extends Phaser.Scene {
   private findClickedDoor(tx: number, ty: number): WarpPoint | undefined {
     const ptx = Math.floor(this.localX / TILE_SIZE);
     const pty = Math.floor(this.localY / TILE_SIZE);
-    const door = findDoorWarpNear(this.currentZone, tx, ty, 1.5);
+    const door = findDoorWarpNear(this.currentZone, tx, ty, 1.75);
     if (!door) return undefined;
     const dcx = door.rect.x + (door.rect.w - 1) * 0.5;
     const dcy = door.rect.y + (door.rect.h - 1) * 0.5;
-    if (Math.hypot(ptx - dcx, pty - dcy) <= 2.4) return door;
+    if (Math.hypot(ptx - dcx, pty - dcy) <= 2.8) return door;
     return undefined;
   }
 
   private triggerDoorWarp(warp: WarpPoint): void {
     if (this.isWarping || performance.now() < this.warpCooldownUntil) return;
+    if (!this.net.isConnected) {
+      this.net.onToast?.({ text: "Reconnecting to farm server — try entering again in a moment!", kind: "error" });
+      return;
+    }
+    if (this.fishing.phase !== "idle") this.fishing.cancel();
     this.isWarping = true;
     this.doorPushAccum = 0;
-    this.warpCooldownUntil = performance.now() + 950;
+    this.warpCooldownUntil = performance.now() + 800;
     audioManager.playDoorOpen();
 
     const isExteriorDoor = !MAPS[this.currentZone]?.isIndoor && !!warp.doorVisual;
@@ -396,9 +406,31 @@ export class WorldScene extends Phaser.Scene {
         this.net.sendWarp(warp.id);
       });
     }
-    this.time.delayedCall(1400, () => {
+    this.time.delayedCall(950, () => {
       this.isWarping = false;
     });
+  }
+
+  /** Cleanly re-binds Colyseus room listeners & visuals after an automatic server reconnect */
+  public handleReconnected(): void {
+    this.isWarping = false;
+    this.doorPushAccum = 0;
+    this.warpCooldownUntil = 0;
+    if (this.fishing?.phase !== "idle") this.fishing.cancel();
+
+    this.players.forEach((p) => p.destroy());
+    this.players.clear();
+    this.bindNetworkState();
+
+    const lp = this.net.localPlayer;
+    if (lp) {
+      this.currentZone = (lp.zone as ZoneId) || "farm";
+      this.localX = lp.x;
+      this.localY = lp.y;
+    }
+    this.currentSeason = (this.net.state?.season as Season) || this.currentSeason;
+    this.currentWeather = (this.net.state?.weather as Weather) || this.currentWeather;
+    this.rebuildZoneView();
   }
 
   private triggerPrimaryUse(tx: number, ty: number): void {
@@ -701,6 +733,7 @@ export class WorldScene extends Phaser.Scene {
   // ==================== ZONE & ENTITY RENDERING ====================
 
   private rebuildZoneView(): void {
+    if (this.fishing?.phase !== "idle") this.fishing.cancel();
     const map = MAPS[this.currentZone];
     this.cameras.main.setBackgroundColor(map.isIndoor ? "#140f0c" : "#19261d");
     this.mapRenderer.renderZone(this.currentZone, this.currentSeason);
@@ -1375,11 +1408,13 @@ export class WorldScene extends Phaser.Scene {
       } else if (vy < 0 && !this.isWarping && performance.now() > this.warpCooldownUntil) {
         // Classic Stardew feel: intentionally pushing up against a closed exterior door swings it open!
         const checkTx = Math.floor(this.localX / TILE_SIZE);
-        const checkTy = Math.floor((ny - 3) / TILE_SIZE);
-        const pushedDoor = findWarpAt(this.currentZone, checkTx, checkTy);
+        const checkTy = Math.floor((ny - 4) / TILE_SIZE);
+        const pushedDoor =
+          findWarpAt(this.currentZone, checkTx, checkTy) ||
+          findDoorWarpNear(this.currentZone, checkTx, checkTy, 1.15);
         if (pushedDoor?.isDoor && !MAPS[this.currentZone]?.isIndoor) {
           this.doorPushAccum += deltaMs;
-          if (this.doorPushAccum >= 130) {
+          if (this.doorPushAccum >= 110) {
             this.triggerDoorWarp(pushedDoor);
           }
         } else {
@@ -1466,6 +1501,24 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  private boxOverlapsTile(px: number, py: number, tx: number, ty: number, r = 4.5): boolean {
+    const minX = tx * TILE_SIZE;
+    const maxX = (tx + 1) * TILE_SIZE;
+    const minY = ty * TILE_SIZE;
+    const maxY = (ty + 1) * TILE_SIZE;
+    return px + r > minX && px - r < maxX && py + 4 > minY && py - 2 < maxY;
+  }
+
+  private isTileOccupiedByAnyPlayer(tx: number, ty: number): boolean {
+    if (this.boxOverlapsTile(this.localX, this.localY, tx, ty, 5)) return true;
+    let occupied = false;
+    this.net.state?.players?.forEach((p: any, sid: string) => {
+      if (sid === this.net.sessionId || p.zone !== this.currentZone) return;
+      if (this.boxOverlapsTile(p.x, p.y, tx, ty, 5)) occupied = true;
+    });
+    return occupied;
+  }
+
   private collidesAt(px: number, py: number): boolean {
     const r = 4.5;
     if (thinWallBlocksBox(this.currentZone, px - r, px + r, py - 2, py + 4)) return true;
@@ -1480,10 +1533,18 @@ export class WorldScene extends Phaser.Scene {
       const ty = Math.floor(cy / TILE_SIZE);
       if (isStaticSolidTile(this.currentZone, tx, ty)) return true;
 
-      // Check solid dynamic objects (forage, wild weeds, and stone paths are walkable!)
+      // Check solid dynamic objects — unstuck safety: if player ALREADY overlaps a dynamic object's tile,
+      // allow walking OUT of it so a placed fence/scarecrow/chest can NEVER trap a player in place!
       let blocked = false;
       this.worldObjs.forEach((o) => {
-        if (o.tx === tx && o.ty === ty && o.kind !== "forage" && o.kind !== "weed" && o.kind !== "stone_path") {
+        if (
+          o.tx === tx &&
+          o.ty === ty &&
+          o.kind !== "forage" &&
+          o.kind !== "weed" &&
+          o.kind !== "stone_path" &&
+          !this.boxOverlapsTile(this.localX, this.localY, tx, ty, r)
+        ) {
           blocked = true;
         }
       });
@@ -1604,7 +1665,9 @@ export class WorldScene extends Phaser.Scene {
           strokeCol = ok ? 0x82f07a : 0xff9285;
           fillCol = strokeCol;
         } else if (def.category === "placeable") {
-          const ok = !isStaticSolidTile(this.currentZone, tx, ty) && !objAt;
+          const overlapsPlayer =
+            def.placeableKind !== "stone_path" && this.isTileOccupiedByAnyPlayer(tx, ty);
+          const ok = !isStaticSolidTile(this.currentZone, tx, ty) && !objAt && !overlapsPlayer;
           strokeCol = ok ? 0x82f07a : 0xff9285;
           fillCol = strokeCol;
         } else if (def.toolKind === "fishing_rod") {
@@ -1646,7 +1709,7 @@ export class WorldScene extends Phaser.Scene {
       const dcx = w.rect.x + (w.rect.w - 1) * 0.5;
       const dcy = w.rect.y + (w.rect.h - 1) * 0.5;
       const d = Math.hypot(ptx - dcx, pty - dcy);
-      const maxPromptDist = map.isIndoor ? 1.45 : 1.85;
+      const maxPromptDist = map.isIndoor ? 1.55 : 1.95;
       if (d <= maxPromptDist && d < bestD) {
         bestD = d;
         nearestLabel = w.doorLabel;

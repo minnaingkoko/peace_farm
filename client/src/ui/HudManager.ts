@@ -65,12 +65,18 @@ export class HudManager {
   private chatInput: HTMLInputElement;
   private modalHost: HTMLDivElement;
   private toastStack: HTMLDivElement;
+  private reconnectBanner: HTMLDivElement;
 
   private activeModal: ActiveModal = { type: "none" };
   private selectedInvSlot: number | null = null;
   private selectedChestSource: { side: "player" | "chest"; idx: number } | null = null;
   private inGame = false;
   private refreshScheduled = false;
+  private lastTopHudKey = "";
+  private lastPlayersKey = "";
+  private lastBottomHudKey = "";
+  private optimisticSlot: number | null = null;
+  private optimisticSlotTimer: number | null = null;
   private dialogTypeTimer: number | null = null;
   private dialogPortraitTimer: number | null = null;
   private dialogTypingDone = true;
@@ -135,8 +141,81 @@ export class HudManager {
     this.toastStack.className = "toast-stack";
     this.root.appendChild(this.toastStack);
 
+    this.reconnectBanner = document.createElement("div");
+    this.reconnectBanner.className = "reconnect-banner hidden";
+    this.root.appendChild(this.reconnectBanner);
+
     this.bindGlobalKeys();
     this.bindChatAndEmotes();
+    this.bindDelegatedHudClicks();
+  }
+
+  public setConnectionLost(lost: boolean, onManualReconnect?: () => void): void {
+    if (!lost) {
+      this.reconnectBanner.classList.add("hidden");
+      this.reconnectBanner.innerHTML = "";
+      return;
+    }
+    this.reconnectBanner.classList.remove("hidden");
+    this.reconnectBanner.innerHTML = `
+      <span>Connection lost — reconnecting to farm...</span>
+      <button class="pixel-btn small" id="btn-reconnect-now">Reconnect Now</button>
+    `;
+    this.reconnectBanner.querySelector("#btn-reconnect-now")?.addEventListener("click", () => {
+      onManualReconnect?.();
+    });
+  }
+
+  private selectHotbarSlot(slot: number): void {
+    const clean = Math.max(0, Math.min(9, Math.floor(slot)));
+    audioManager.playSfx("equip", 0.35);
+    this.optimisticSlot = clean;
+    if (this.optimisticSlotTimer !== null) window.clearTimeout(this.optimisticSlotTimer);
+    this.optimisticSlotTimer = window.setTimeout(() => {
+      this.optimisticSlot = null;
+      this.optimisticSlotTimer = null;
+    }, 600);
+    this.net.sendSelectSlot(clean);
+    this.lastBottomHudKey = "";
+    this.renderHud();
+  }
+
+  private bindDelegatedHudClicks(): void {
+    // Delegated pointerdown on hotbar: instant selection even while walking/updating state!
+    this.bottomHud.addEventListener("pointerdown", (e) => {
+      const slotEl = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-hotbar]");
+      if (!slotEl) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      this.selectHotbarSlot(Number(slotEl.dataset.hotbar));
+    });
+
+    // Delegated pointerdown on top HUD controls so DOM updates never eat clicks!
+    this.topHud.addEventListener("click", (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const st = this.net.state;
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      if (target.closest("#btn-open-directory")) {
+        this.openDirectory();
+      } else if (target.closest("#btn-copy-invite") && st) {
+        const shareUrl = `${window.location.origin}${window.location.pathname}?farm=${st.roomCode}`;
+        navigator.clipboard?.writeText(shareUrl).catch(() => {});
+        audioManager.playSfx("ui_confirm", 0.6);
+        this.showToast(`Copied invite link! Code: ${st.roomCode}`, "good");
+      } else if (target.closest("#btn-open-bag")) {
+        audioManager.playSfx("menu_open", 0.55);
+        this.selectedInvSlot = null;
+        this.setModal({ type: "inventory", tab: "bag" });
+      } else if (target.closest("#btn-open-settings")) {
+        audioManager.playSfx("menu_open", 0.55);
+        this.setModal({ type: "settings", tab: "audio" });
+      } else if (target.closest("#btn-open-help")) {
+        audioManager.playSfx("menu_open", 0.55);
+        this.setModal({ type: "settings", tab: "controls" });
+      }
+    });
   }
 
   public enterGame(): void {
@@ -326,8 +405,9 @@ export class HudManager {
         return;
       }
 
-      const focusedInput = document.activeElement?.tagName === "INPUT";
-      if (e.key === "Escape") {
+      const focusedInput =
+        document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA";
+      if (e.key === "Escape" || e.code === "Escape") {
         if (focusedInput) {
           (document.activeElement as HTMLElement).blur();
         } else if (this.activeModal.type !== "none" && this.activeModal.type !== "day_summary") {
@@ -337,7 +417,7 @@ export class HudManager {
         return;
       }
 
-      if (e.key === "Enter" && this.activeModal.type === "none") {
+      if ((e.key === "Enter" || e.code === "Enter" || e.code === "NumpadEnter") && this.activeModal.type === "none") {
         if (document.activeElement === this.chatInput) {
           this.sendChatMessage();
           this.chatInput.blur();
@@ -351,20 +431,27 @@ export class HudManager {
 
       if (focusedInput) return;
 
-      if (this.activeModal.type === "note" && (e.code === "Space" || e.key.toLowerCase() === "f" || e.key === "Enter")) {
+      const isSpace = e.code === "Space" || e.key === " ";
+      const isKeyF = e.code === "KeyF" || e.key.toLowerCase() === "f";
+      const isKeyM = e.code === "KeyM" || e.key.toLowerCase() === "m";
+      const isKeyE = e.code === "KeyE" || e.key.toLowerCase() === "e";
+      const isKeyC = e.code === "KeyC" || e.key.toLowerCase() === "c";
+      const isKeyH = e.key === "?" || e.code === "KeyH" || e.key.toLowerCase() === "h";
+
+      if (this.activeModal.type === "note" && (isSpace || isKeyF || e.key === "Enter")) {
         e.preventDefault();
         audioManager.playSfx("menu_close", 0.45);
         this.setModal({ type: "none" });
         return;
       }
 
-      if (this.activeModal.type === "dialog" && (e.code === "Space" || e.key.toLowerCase() === "f")) {
+      if (this.activeModal.type === "dialog" && (isSpace || isKeyF)) {
         e.preventDefault();
         this.advanceOrRevealDialog();
         return;
       }
 
-      if (e.key.toLowerCase() === "m") {
+      if (isKeyM) {
         if (this.activeModal.type === "directory") {
           audioManager.playSfx("menu_close", 0.55);
           this.setModal({ type: "none" });
@@ -374,7 +461,7 @@ export class HudManager {
         return;
       }
 
-      if (e.key.toLowerCase() === "e") {
+      if (isKeyE) {
         if (this.activeModal.type === "inventory") {
           audioManager.playSfx("menu_close", 0.55);
           this.setModal({ type: "none" });
@@ -386,27 +473,35 @@ export class HudManager {
         return;
       }
 
-      if (e.key.toLowerCase() === "c" && this.activeModal.type === "none") {
+      if (isKeyC && this.activeModal.type === "none") {
         audioManager.playSfx("menu_open", 0.55);
         this.setModal({ type: "inventory", tab: "craft" });
         return;
       }
 
-      if (e.key === "?" || e.key.toLowerCase() === "h") {
+      if (isKeyH) {
         if (this.activeModal.type === "none") {
           this.setModal({ type: "settings", tab: "controls" });
         }
         return;
       }
 
-      // Hotbar keys 1..9, 0
+      // Hotbar keys 1..9, 0 (match physical e.code + Numpad + e.key so IME/non-Latin layouts NEVER freeze selection!)
       if (this.activeModal.type === "none") {
-        if (e.key >= "1" && e.key <= "9") {
-          audioManager.playSfx("equip", 0.35);
-          this.net.sendSelectSlot(Number(e.key) - 1);
+        let slotPick = -1;
+        if (e.code.startsWith("Digit") && e.code.length === 6) {
+          const d = Number(e.code[5]);
+          if (!Number.isNaN(d)) slotPick = d === 0 ? 9 : d - 1;
+        } else if (e.code.startsWith("Numpad") && e.code.length === 7) {
+          const d = Number(e.code[6]);
+          if (!Number.isNaN(d)) slotPick = d === 0 ? 9 : d - 1;
+        } else if (e.key >= "1" && e.key <= "9") {
+          slotPick = Number(e.key) - 1;
         } else if (e.key === "0") {
-          audioManager.playSfx("equip", 0.35);
-          this.net.sendSelectSlot(9);
+          slotPick = 9;
+        }
+        if (slotPick >= 0 && slotPick <= 9) {
+          this.selectHotbarSlot(slotPick);
         }
       }
     });
@@ -417,8 +512,9 @@ export class HudManager {
         if (!this.inGame || this.activeModal.type !== "none") return;
         const lp = this.net.localPlayer;
         if (!lp) return;
-        const next = ((lp.selectedSlot || 0) + (e.deltaY > 0 ? 1 : -1) + 10) % 10;
-        this.net.sendSelectSlot(next);
+        const cur = this.optimisticSlot ?? lp.selectedSlot ?? 0;
+        const next = (cur + (e.deltaY > 0 ? 1 : -1) + 10) % 10;
+        this.selectHotbarSlot(next);
       },
       { passive: true }
     );
@@ -433,13 +529,19 @@ export class HudManager {
   }
 
   private bindChatAndEmotes(): void {
-    this.chatPanel.querySelector("#btn-toggle-chat")?.addEventListener("click", () => {
+    this.chatPanel.querySelector("#btn-toggle-chat")?.addEventListener("click", (e) => {
+      (e.currentTarget as HTMLElement).blur();
       audioManager.playSfx("ui_hover", 0.45);
       this.setChatCollapsed(!this.chatCollapsed);
     });
-    this.chatPanel.querySelector("#chat-send")?.addEventListener("click", () => this.sendChatMessage());
+    this.chatPanel.querySelector("#chat-send")?.addEventListener("click", (e) => {
+      (e.currentTarget as HTMLElement).blur();
+      this.sendChatMessage();
+      this.chatInput.blur();
+    });
     this.chatPanel.querySelectorAll<HTMLButtonElement>("[data-emote]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        btn.blur();
         audioManager.playSfx("cozy_emote", 0.6);
         this.net.sendEmote(btn.dataset.emote || "love");
       });
@@ -464,56 +566,39 @@ export class HudManager {
     const seasonInfo = SEASON_META[st.season] || SEASON_META.spring;
     const weatherInfo = WEATHER_META[st.weather] || WEATHER_META.sunny;
 
-    this.topHud.innerHTML = `
-      <div class="hud-cluster">
-        <div class="pixel-panel hud-pill">
-          <span class="hud-inline">${renderUiSpriteHtml(seasonInfo.icon, 16)} ${seasonInfo.label} · Day ${st.day}, Y${st.year}</span>
-          <span class="hud-sep">|</span>
-          <span class="hud-inline">${renderUiSpriteHtml(weatherInfo.icon, 16)} ${formatTime(st.minutesOfDay)}</span>
+    const topKey = `${st.season}|${st.day}|${st.year}|${st.weather}|${st.minutesOfDay}|${st.gold}|${zoneName}|${st.roomCode}`;
+    if (topKey !== this.lastTopHudKey) {
+      this.lastTopHudKey = topKey;
+      this.topHud.innerHTML = `
+        <div class="hud-cluster">
+          <div class="pixel-panel hud-pill">
+            <span class="hud-inline">${renderUiSpriteHtml(seasonInfo.icon, 16)} ${seasonInfo.label} · Day ${st.day}, Y${st.year}</span>
+            <span class="hud-sep">|</span>
+            <span class="hud-inline">${renderUiSpriteHtml(weatherInfo.icon, 16)} ${formatTime(st.minutesOfDay)}</span>
+          </div>
+          <div class="pixel-panel hud-pill gold-pill">
+            ${renderUiSpriteHtml("gold", 16)} <span>${st.gold}g</span>
+          </div>
+          <div class="pixel-panel hud-pill room-pill" id="btn-open-directory" title="Click or press M for Valley Directory">
+            ${renderUiSpriteHtml("sign", 16)} <span>${zoneName}</span> <span class="hud-key-hint">(M)</span>
+          </div>
         </div>
-        <div class="pixel-panel hud-pill gold-pill">
-          ${renderUiSpriteHtml("gold", 16)} <span>${st.gold}g</span>
+        <div class="hud-cluster">
+          <div class="pixel-panel hud-pill room-pill" id="btn-copy-invite" title="Click to copy invite link">
+            <span>Code: <strong>${st.roomCode}</strong></span>
+          </div>
+          <button class="pixel-btn small hud-btn-inline" id="btn-open-bag">${renderUiSpriteHtml("chest", 15)} <span>Bag (E)</span></button>
+          <button class="pixel-btn small secondary" id="btn-open-settings" title="Settings & Save">Menu</button>
+          <button class="pixel-btn small secondary" id="btn-open-help" title="Controls">?</button>
         </div>
-        <div class="pixel-panel hud-pill room-pill" id="btn-open-directory" title="Click or press M for Valley Directory">
-          ${renderUiSpriteHtml("sign", 16)} <span>${zoneName}</span> <span class="hud-key-hint">(M)</span>
-        </div>
-      </div>
-      <div class="hud-cluster">
-        <div class="pixel-panel hud-pill room-pill" id="btn-copy-invite" title="Click to copy invite link">
-          <span>Code: <strong>${st.roomCode}</strong></span>
-        </div>
-        <button class="pixel-btn small hud-btn-inline" id="btn-open-bag">${renderUiSpriteHtml("chest", 15)} <span>Bag (E)</span></button>
-        <button class="pixel-btn small secondary" id="btn-open-settings" title="Settings & Save">Menu</button>
-        <button class="pixel-btn small secondary" id="btn-open-help" title="Controls">?</button>
-      </div>
-    `;
+      `;
+    }
 
-    this.topHud.querySelector("#btn-open-directory")?.addEventListener("click", () => {
-      this.openDirectory();
-    });
-    this.topHud.querySelector("#btn-copy-invite")?.addEventListener("click", () => {
-      const shareUrl = `${window.location.origin}${window.location.pathname}?farm=${st.roomCode}`;
-      navigator.clipboard?.writeText(shareUrl).catch(() => {});
-      audioManager.playSfx("ui_confirm", 0.6);
-      this.showToast(`Copied invite link! Code: ${st.roomCode}`, "good");
-    });
-    this.topHud.querySelector("#btn-open-bag")?.addEventListener("click", () => {
-      audioManager.playSfx("menu_open", 0.55);
-      this.selectedInvSlot = null;
-      this.setModal({ type: "inventory", tab: "bag" });
-    });
-    this.topHud.querySelector("#btn-open-settings")?.addEventListener("click", () => {
-      audioManager.playSfx("menu_open", 0.55);
-      this.setModal({ type: "settings", tab: "audio" });
-    });
-    this.topHud.querySelector("#btn-open-help")?.addEventListener("click", () => {
-      audioManager.playSfx("menu_open", 0.55);
-      this.setModal({ type: "settings", tab: "controls" });
-    });
-
-    // Online players list
+    // Online players list (only rewrite when zone/name/bed status changes!)
     const chips: string[] = [];
+    const playersSig: string[] = [];
     st.players?.forEach((p: any) => {
+      playersSig.push(`${p.name}:${p.zone}:${p.inBed ? 1 : 0}`);
       const zSprite: UiSpriteKind =
         p.zone === "farm"
           ? "carrot"
@@ -527,10 +612,35 @@ export class HudManager {
       const sleepTxt = p.inBed ? ` <span style="color:#9ed0ff;">Zzz</span>` : "";
       chips.push(`<div class="player-chip">${renderUiSpriteHtml(zSprite, 14)} <span>${this.esc(p.name)}${sleepTxt}</span></div>`);
     });
-    this.playersBar.innerHTML = chips.join("");
+    const playersKey = playersSig.join("|");
+    if (playersKey !== this.lastPlayersKey) {
+      this.lastPlayersKey = playersKey;
+      this.playersBar.innerHTML = chips.join("");
+    }
 
-    // Hotbar & energy
-    const selected = lp.selectedSlot ?? 0;
+    // Hotbar & energy (clear optimistic override once server catches up!)
+    const serverSelected = lp.selectedSlot ?? 0;
+    if (this.optimisticSlot !== null && serverSelected === this.optimisticSlot) {
+      this.optimisticSlot = null;
+    }
+    const selected = this.optimisticSlot ?? serverSelected;
+    const hotbarSig: string[] = [
+      String(selected),
+      String(lp.toolTier ?? 0),
+      String(lp.waterCharges ?? 0),
+      String(lp.energy ?? 100),
+      String(lp.maxEnergy ?? 100),
+      String(st.sleepingCount ?? 0),
+      String(st.totalPlayers ?? 0),
+    ];
+    for (let i = 0; i < 10; i++) {
+      const s = lp.inventory?.[i];
+      hotbarSig.push(`${s?.itemId || ""}:${s?.qty || 0}`);
+    }
+    const bottomKey = hotbarSig.join("|");
+    if (bottomKey === this.lastBottomHudKey) return;
+    this.lastBottomHudKey = bottomKey;
+
     const heldSlot = lp.inventory?.[selected];
     const heldDef = heldSlot?.itemId ? getItemDef(heldSlot.itemId) : undefined;
     const tierNames = ["", "Copper ", "Iron ", "Gold "];
@@ -583,13 +693,6 @@ export class HudManager {
         </div>
       </div>
     `;
-
-    this.bottomHud.querySelectorAll<HTMLElement>("[data-hotbar]").forEach((el) => {
-      el.addEventListener("click", () => {
-        audioManager.playSfx("equip", 0.35);
-        this.net.sendSelectSlot(Number(el.dataset.hotbar));
-      });
-    });
   }
 
   // ==================== MODALS ====================

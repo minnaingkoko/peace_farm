@@ -37,7 +37,12 @@ async function bootstrap(): Promise<void> {
   let worldScene: WorldScene | null = null;
 
   const hud = new HudManager(hudRoot, net, (isOpen) => {
-    if (worldScene) worldScene.isModalOpen = isOpen;
+    if (worldScene) {
+      worldScene.isModalOpen = isOpen;
+      if (isOpen && worldScene.fishing?.phase !== "idle") {
+        worldScene.fishing.cancel();
+      }
+    }
   });
 
   net.onChat = (msg) => hud.appendChat(msg);
@@ -48,8 +53,31 @@ async function bootstrap(): Promise<void> {
   net.onOpenMailbox = (payload) => hud.openMailbox(payload);
   net.onInspectNote = (note) => hud.openNote(note);
   net.onSaveExport = (data) => hud.downloadExportedSave(data);
+
+  let reconnectTimer: number | null = null;
+  const attemptReconnect = async () => {
+    const ok = await net.tryReconnect();
+    if (ok && reconnectTimer !== null) {
+      window.clearInterval(reconnectTimer);
+      reconnectTimer = null;
+    }
+  };
   net.onDisconnected = () => {
-    hud.showToast("Disconnected from farm server. Refresh to reconnect!", "error");
+    if (worldScene?.fishing?.phase !== "idle") worldScene?.fishing?.cancel();
+    hud.setConnectionLost(true, () => void attemptReconnect());
+    if (reconnectTimer === null) {
+      reconnectTimer = window.setInterval(() => void attemptReconnect(), 2500);
+    }
+  };
+  net.onReconnected = () => {
+    if (reconnectTimer !== null) {
+      window.clearInterval(reconnectTimer);
+      reconnectTimer = null;
+    }
+    hud.setConnectionLost(false);
+    worldScene?.handleReconnected();
+    hud.showToast("Reconnected to farm!", "good");
+    hud.scheduleRefresh();
   };
 
   // Show Lobby once BootScene finishes loading Cute Fantasy assets
