@@ -602,6 +602,163 @@ input {
   z-index: 950;
   pointer-events: auto;
 }
+
+/* ==================== COZY NIGHTFALL & SUNRISE TRANSITION ==================== */
+.sleep-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 700;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(180deg, #060916 0%, #0f162e 58%, #1c2442 100%);
+  transition: opacity 1.15s cubic-bezier(0.4, 0, 0.2, 1);
+  overflow: hidden;
+}
+
+.sleep-veil.phase-tuck {
+  opacity: 0.56;
+}
+
+.sleep-veil.phase-night {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 0.95s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.sleep-veil.phase-sunrise {
+  opacity: 1;
+  transition: opacity 1.15s ease-out;
+}
+
+.sleep-veil.phase-sunrise .sunrise-glow {
+  opacity: 1;
+}
+
+.sleep-veil.phase-sunrise .sleep-stars {
+  opacity: 0;
+}
+
+.sleep-veil.phase-sunrise.phase-clear {
+  opacity: 0;
+}
+
+.sleep-stars {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.9s ease-in-out;
+}
+
+.sleep-veil.phase-night .sleep-stars {
+  opacity: 1;
+}
+
+.night-star {
+  position: absolute;
+  background: #fff4cf;
+  box-shadow: 0 0 6px rgba(255, 240, 190, 0.75);
+  border-radius: 1px;
+  animation: starTwinkle 2.4s ease-in-out infinite alternate;
+}
+
+.night-moon {
+  position: absolute;
+  top: 13%;
+  right: 16%;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  box-shadow: inset -10px -4px 0 0 #ffe7a1, 0 0 18px rgba(255, 231, 161, 0.28);
+}
+
+@keyframes starTwinkle {
+  0% { opacity: 0.28; transform: scale(0.85); }
+  100% { opacity: 1; transform: scale(1.15); }
+}
+
+.sleep-caption {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #f6e7c1;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+
+.sleep-veil.phase-tuck .sleep-caption,
+.sleep-veil.phase-night .sleep-caption {
+  opacity: 1;
+}
+
+.sunrise-glow {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(ellipse at 50% 62%, #fff2c4 0%, #f6ba72 46%, #c97d64 100%);
+  transition: opacity 0.55s ease-in-out;
+}
+
+.modal-backdrop.day-summary-backdrop {
+  background: rgba(8, 11, 24, 0.35);
+  z-index: 800;
+  animation: daySummaryFadeIn 0.42s ease-out;
+}
+
+.day-summary-box {
+  animation: daySummarySlideUp 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes daySummaryFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes daySummarySlideUp {
+  from { opacity: 0; transform: translateY(18px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.dawn-banner {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translate(-50%, -10px);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 850;
+  transition: opacity 0.65s ease, transform 0.65s ease;
+}
+
+.dawn-banner.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.dawn-banner-card {
+  padding: 10px 22px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 246, 224, 0.96);
+  box-shadow: 0 6px 20px rgba(24, 14, 6, 0.42);
+}
+
+.dawn-banner-title {
+  font-size: 14px;
+  color: var(--wood-dark);
+}
+
+.dawn-banner-sub {
+  font-size: 11px;
+  color: var(--ink-soft);
+}
 .chat-header-row {
   display: flex;
   align-items: center;

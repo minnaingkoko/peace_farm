@@ -68,19 +68,20 @@ interface DropVisual {
   pickingUp: boolean;
 }
 
-interface LiveCrow {
+interface SyncedCrowVisual {
   sprite: Phaser.GameObjects.Sprite;
   shadow: Phaser.GameObjects.Ellipse;
+  alertGroup: Phaser.GameObjects.Container;
+  alertFill: Phaser.GameObjects.Rectangle;
   x: number;
   y: number;
-  altitude: number;
   targetX: number;
   targetY: number;
-  vx: number;
-  vy: number;
-  state: "swoop_in" | "perched" | "fly_away";
-  timerMs: number;
-  scarecrowRef?: { tx: number; ty: number };
+  altitude: number;
+  phase: string;
+  facing: string;
+  eatProgress: number;
+  nibbleAccumMs: number;
 }
 
 export class WorldScene extends Phaser.Scene {
@@ -96,8 +97,7 @@ export class WorldScene extends Phaser.Scene {
   private animals = new Map<string, AnimalVisual>();
   private drops = new Map<string, DropVisual>();
   private npcSprites: Phaser.GameObjects.GameObject[] = [];
-  private crows: LiveCrow[] = [];
-  private crowSpawnAccumMs = 0;
+  private crows = new Map<string, SyncedCrowVisual>();
 
   private currentZone: ZoneId = "farm";
   private currentSeason: Season = "spring";
@@ -132,8 +132,10 @@ export class WorldScene extends Phaser.Scene {
   public isModalOpen = false;
   public onHudRefresh?: () => void;
   public onContextPrompt?: (prompt: { key: string; label: string } | null) => void;
+  public onSleepTuckInUi?: (passedOut: boolean) => void;
+  public onSleepCancelUi?: () => void;
   public onDaySummaryUi?: (payload: any) => void;
-  public onDayStartedUi?: () => void;
+  public onDayStartedUi?: (info?: { day: number; season: string; year: number; weather: string }) => void;
 
   constructor() {
     super("WorldScene");
@@ -144,12 +146,16 @@ export class WorldScene extends Phaser.Scene {
     hudRoot: HTMLElement;
     onHudRefresh?: () => void;
     onContextPrompt?: (prompt: { key: string; label: string } | null) => void;
+    onSleepTuckInUi?: (passedOut: boolean) => void;
+    onSleepCancelUi?: () => void;
     onDaySummaryUi?: (payload: any) => void;
-    onDayStartedUi?: () => void;
+    onDayStartedUi?: (info?: { day: number; season: string; year: number; weather: string }) => void;
   }): void {
     this.net = data.net;
     this.onHudRefresh = data.onHudRefresh;
     this.onContextPrompt = data.onContextPrompt;
+    this.onSleepTuckInUi = data.onSleepTuckInUi;
+    this.onSleepCancelUi = data.onSleepCancelUi;
     this.onDaySummaryUi = data.onDaySummaryUi;
     this.onDayStartedUi = data.onDayStartedUi;
     this.fishing = new FishingController(
@@ -570,8 +576,11 @@ export class WorldScene extends Phaser.Scene {
                 audioManager.playDoorClose();
               }
             }
-          } else if (!this.isWarping && Math.hypot(player.x - this.localX, player.y - this.localY) > 72) {
-            // Authoritative snap (e.g., morning reset)
+          } else if (
+            !this.isWarping &&
+            (player.inBed || Math.hypot(player.x - this.localX, player.y - this.localY) > 36)
+          ) {
+            // Authoritative snap (climbing cleanly into bed OR morning wake-up reset!)
             this.localX = player.x;
             this.localY = player.y;
             v.setPosition(player.x, player.y);
@@ -655,6 +664,20 @@ export class WorldScene extends Phaser.Scene {
       this.drops.delete(id);
     });
 
+    cb.onAdd("crows", (crow: any, id: string) => {
+      this.syncCrow(id, crow);
+      cb.onChange(crow, () => this.syncCrow(id, crow));
+    });
+    cb.onRemove("crows", (_crow: any, id: string) => {
+      const c = this.crows.get(id);
+      if (c) {
+        c.sprite.destroy();
+        c.shadow.destroy();
+        c.alertGroup.destroy();
+        this.crows.delete(id);
+      }
+    });
+
     cb.onAdd("chests", (chest: any) => {
       cb.onAdd(chest, "slots", (slot: any) => {
         cb.onChange(slot, () => this.onHudRefresh?.());
@@ -706,15 +729,34 @@ export class WorldScene extends Phaser.Scene {
     this.net.onFishOffer = (offer) => {
       this.fishing.startWithOffer(offer);
     };
-    this.net.onDaySummary = (payload) => {
-      this.juice.playIrisClose(() => {
-        this.onDaySummaryUi?.(payload);
-      });
+    this.net.onSleepTuckIn = (info) => {
+      this.juice.spawnSleepZzz(this.localX, this.localY);
+      audioManager.playSfx("sleep", 0.65, 0);
+      audioManager.fadeOutMusic(1350);
+      this.onSleepTuckInUi?.(!!info?.passedOut);
     };
-    this.net.onDayStarted = () => {
-      this.onDayStartedUi?.();
+    this.net.onSleepCancel = () => {
+      audioManager.restoreMusicVolume(500);
+      this.onSleepCancelUi?.();
+    };
+    this.net.onDaySummary = (payload) => {
+      if (payload?.passedOut) {
+        audioManager.playSfx("sleep", 0.65, 0);
+        audioManager.fadeOutMusic(1100);
+      }
+      this.onDaySummaryUi?.(payload);
+    };
+    this.net.onDayStarted = (info) => {
+      const lp = this.net.localPlayer;
+      if (lp) {
+        this.localX = lp.x;
+        this.localY = lp.y;
+        this.localFacing = (lp.facing as Facing) || "down";
+        this.players.get(this.net.sessionId)?.setPosition(lp.x, lp.y);
+      }
       this.rebuildZoneView();
-      this.juice.playSunriseOpen();
+      audioManager.restoreMusicVolume(1400);
+      this.onDayStartedUi?.(info);
     };
   }
 
@@ -769,10 +811,9 @@ export class WorldScene extends Phaser.Scene {
     this.crows.forEach((c) => {
       c.sprite.destroy();
       c.shadow.destroy();
+      c.alertGroup.destroy();
     });
-    this.crows = [];
-    // Spawn a welcoming farm crow quickly after stepping onto the farm during daytime!
-    this.crowSpawnAccumMs = this.currentZone === "farm" ? 11500 : 0;
+    this.crows.clear();
 
     // Render NPCs for this zone
     for (const npc of map.npcs) {
@@ -811,12 +852,13 @@ export class WorldScene extends Phaser.Scene {
       if (v) v.setVisible(p.zone === this.currentZone);
     });
 
-    // Re-sync farmland, crops, worldObjects, animals, drops
+    // Re-sync farmland, crops, worldObjects, animals, drops, and live farm crows
     this.syncAllFarmland();
     this.net.state?.tilledTiles?.forEach((t: any, k: string) => this.syncCropVisual(k, t));
     this.net.state?.worldObjects?.forEach((o: any, id: string) => this.syncWorldObject(id, o));
     this.net.state?.animals?.forEach((a: any, id: string) => this.syncAnimal(id, a));
     this.net.state?.droppedItems?.forEach((d: any, id: string) => this.syncDrop(id, d));
+    this.net.state?.crows?.forEach((c: any, id: string) => this.syncCrow(id, c));
 
     this.refreshFenceMasks();
     this.refreshWeatherAndLights();
@@ -1201,173 +1243,103 @@ export class WorldScene extends Phaser.Scene {
     this.lighting.update(time, delta, mins);
   }
 
-  // ==================== LIVE ANIMATED FARM CROWS ====================
+  // ==================== SERVER-SYNCED LIVE FARM CROWS ====================
+
+  private syncCrow(id: string, crow: any): void {
+    if (this.currentZone !== "farm") return;
+    if (!this.textures.exists("ani_crow")) return;
+
+    let v = this.crows.get(id);
+    if (!v) {
+      const shadow = this.add.ellipse(crow.x, crow.y + 3, 10, 4, 0x101418, 0.25).setDepth(crow.y - 1);
+      const startAlt = crow.phase === "swoop" ? 92 : 0;
+      const sprite = this.add
+        .sprite(crow.x, crow.y - startAlt, "ani_crow", 36)
+        .setOrigin(0.5, 0.76)
+        .setScale(0.86)
+        .setDepth(startAlt > 5 ? 15800 : crow.y + 1)
+        .play(crow.phase === "pecking" ? "crow_peck" : "crow_flap");
+
+      // Crisp pixel-art crop-eating warning gauge above crow while actively nibbling an unprotected seed/plant!
+      const barBg = this.add.rectangle(0, 0, 18, 4, 0x1f1410, 0.92).setStrokeStyle(0.8, 0xffe484, 0.9);
+      const alertFill = this.add.rectangle(-8, 0, 0, 2.2, 0xff5a3d, 1).setOrigin(0, 0.5);
+      const bangTxt = this.add
+        .text(0, -8, "!", {
+          fontFamily: "PixelFont, monospace",
+          fontSize: "8px",
+          color: "#ffdd6b",
+          stroke: "#36120c",
+          strokeThickness: 2,
+        })
+        .setOrigin(0.5)
+        .setResolution(2);
+      const alertGroup = this.add
+        .container(crow.x, crow.y - 16, [barBg, alertFill, bangTxt])
+        .setDepth(16200)
+        .setVisible(false);
+
+      v = {
+        sprite,
+        shadow,
+        alertGroup,
+        alertFill,
+        x: crow.x,
+        y: crow.y,
+        targetX: crow.x,
+        targetY: crow.y,
+        altitude: startAlt,
+        phase: crow.phase || "swoop",
+        facing: crow.facing || "left",
+        eatProgress: crow.eatProgress || 0,
+        nibbleAccumMs: 0,
+      };
+      this.crows.set(id, v);
+    } else {
+      const prevPhase = v.phase;
+      v.targetX = crow.x;
+      v.targetY = crow.y;
+      v.phase = crow.phase || "swoop";
+      v.facing = crow.facing || "left";
+      v.eatProgress = crow.eatProgress || 0;
+      if (v.phase !== prevPhase) {
+        if (v.phase === "pecking") v.sprite.play("crow_peck", true);
+        else v.sprite.play("crow_flap", true);
+      }
+    }
+  }
 
   private updateCrows(dt: number, deltaMs: number): void {
-    const mins = this.net.state?.minutesOfDay ?? 480;
-    const isDayClear =
-      this.currentZone === "farm" &&
-      mins >= 360 &&
-      mins < 1140 &&
-      this.currentWeather !== "rain" &&
-      this.currentWeather !== "snow";
+    const smooth = 1 - Math.exp(-7.5 * dt);
+    this.crows.forEach((c) => {
+      c.x += (c.targetX - c.x) * smooth;
+      c.y += (c.targetY - c.y) * smooth;
+      c.sprite.setFlipX(c.facing === "right");
 
-    // Periodically send 1-2 live crows swooping onto unprotected crops (or scared off by Scarecrows!)
-    if (isDayClear && this.crows.length < 2) {
-      this.crowSpawnAccumMs += deltaMs;
-      if (this.crowSpawnAccumMs >= 14000) {
-        this.crowSpawnAccumMs = 0;
-        this.spawnLiveCrow();
-      }
-    }
-
-    const scarecrows: Array<{ tx: number; ty: number }> = [];
-    this.worldObjs.forEach((o) => {
-      if (o.kind === "scarecrow") scarecrows.push({ tx: o.tx, ty: o.ty });
-    });
-
-    const mapW = MAPS[this.currentZone].width * TILE_SIZE;
-    const mapH = MAPS[this.currentZone].height * TILE_SIZE;
-
-    for (let i = this.crows.length - 1; i >= 0; i--) {
-      const c = this.crows[i];
-      if (c.state === "swoop_in") {
-        const dx = c.targetX - c.x;
-        const dy = c.targetY - c.y;
-        const dist = Math.hypot(dx, dy);
-        const speed = 78;
-        if (dist > 4) {
-          c.x += (dx / dist) * speed * dt;
-          c.y += (dy / dist) * speed * dt;
-          c.sprite.setFlipX(dx > 0);
-        }
-        c.altitude = Math.max(0, Math.min(110, dist * 0.48));
-
-        // If this crow approaches a Scarecrow's 8-tile protection zone, bounce it away in alarm!
-        const hitScarecrow = scarecrows.find(
-          (sc) => Math.hypot(c.x - (sc.tx * TILE_SIZE + 8), c.y - (sc.ty * TILE_SIZE + 8)) <= SCARECROW_RADIUS_TILES * TILE_SIZE
-        );
-        if (hitScarecrow && c.altitude < 42) {
-          this.startleCrow(c, true);
-        } else if (dist <= 5) {
-          c.x = c.targetX;
-          c.y = c.targetY;
-          c.altitude = 0;
-          c.state = "perched";
-          c.timerMs = 5500 + Math.random() * 4500;
-          c.sprite.play("crow_peck", true);
-        }
-      } else if (c.state === "perched") {
-        c.timerMs -= deltaMs;
-        // Startle away if the player approaches, rain starts, or a Scarecrow is placed nearby!
-        const playerDist = Math.hypot(c.x - this.localX, c.y - this.localY);
-        const nearScarecrow = scarecrows.some(
-          (sc) => Math.hypot(c.x - (sc.tx * TILE_SIZE + 8), c.y - (sc.ty * TILE_SIZE + 8)) <= SCARECROW_RADIUS_TILES * TILE_SIZE
-        );
-        if (playerDist < 68 || nearScarecrow || c.timerMs <= 0 || !isDayClear) {
-          this.startleCrow(c, nearScarecrow);
-        } else if (Math.random() < dt * 0.7) {
-          // Alternate playful hop & curious crop-pecking while perched!
-          if (Math.random() < 0.45) {
-            c.sprite.play("crow_hop", true);
-            const hopDir = Math.random() < 0.5 ? -1 : 1;
-            c.x += hopDir * 3;
-            c.sprite.setFlipX(hopDir > 0);
-          } else {
-            c.sprite.play("crow_peck", true);
-          }
-        }
+      if (c.phase === "swoop") {
+        c.altitude = Math.max(0, c.altitude - 52 * dt);
+      } else if (c.phase === "pecking") {
+        c.altitude = Math.max(0, c.altitude - 90 * dt);
       } else {
-        // fly_away: soar briskly diagonally off-screen
-        c.x += c.vx * dt;
-        c.y += c.vy * dt;
-        c.altitude += 62 * dt;
-        c.sprite.setFlipX(c.vx > 0);
-        if (c.x < -48 || c.x > mapW + 48 || c.y < -48 || c.y > mapH + 48 || c.altitude > 180) {
-          c.sprite.destroy();
-          c.shadow.destroy();
-          this.crows.splice(i, 1);
-          continue;
-        }
+        // scared / flee -> launch rapidly into the sky!
+        c.altitude = Math.min(180, c.altitude + 72 * dt);
       }
 
-      const shadowScale = Math.max(0.28, 1 - c.altitude / 150);
+      const shadowScale = Math.max(0.24, 1 - c.altitude / 150);
       c.shadow.setPosition(c.x, c.y + 3).setScale(shadowScale).setAlpha(0.32 * shadowScale).setDepth(c.y - 1);
       c.sprite.setPosition(c.x, c.y - c.altitude).setDepth(c.altitude > 5 ? 15800 : c.y + 1);
-    }
-  }
 
-  private startleCrow(c: LiveCrow, byScarecrow: boolean): void {
-    c.state = "fly_away";
-    const awayX = c.x >= this.localX ? 1 : -1;
-    c.vx = awayX * (90 + Math.random() * 35);
-    c.vy = -(55 + Math.random() * 30);
-    c.sprite.play("crow_flap", true);
-    this.juice.spawnBurst(c.x, c.y - c.altitude - 4, 0x262833, 6, 26);
-    if (byScarecrow) {
-      this.juice.spawnFloatText(c.x, c.y - c.altitude - 14, "Scared off!", "#ffe999");
-    }
-  }
-
-  private spawnLiveCrow(): void {
-    if (!this.textures.exists("ani_crow")) return;
-    const scarecrows: Array<{ tx: number; ty: number }> = [];
-    this.worldObjs.forEach((o) => {
-      if (o.kind === "scarecrow") scarecrows.push({ tx: o.tx, ty: o.ty });
-    });
-
-    // Prefer landing near unprotected planted crops, or occasionally testing a Scarecrow!
-    const unprotectedCrops: Array<{ tx: number; ty: number }> = [];
-    const protectedCrops: Array<{ tx: number; ty: number; sc: { tx: number; ty: number } }> = [];
-    this.net.state?.tilledTiles?.forEach((t: any) => {
-      if (!t.cropId) return;
-      const sc = scarecrows.find((s) => Math.hypot(t.tx - s.tx, t.ty - s.ty) <= SCARECROW_RADIUS_TILES);
-      if (sc) protectedCrops.push({ tx: t.tx, ty: t.ty, sc });
-      else unprotectedCrops.push({ tx: t.tx, ty: t.ty });
-    });
-
-    let targetTx = 9 + Math.floor(Math.random() * 10);
-    let targetTy = 14 + Math.floor(Math.random() * 9);
-    let scarecrowRef: { tx: number; ty: number } | undefined;
-
-    if (unprotectedCrops.length > 0 && (protectedCrops.length === 0 || Math.random() < 0.72)) {
-      const pick = unprotectedCrops[Math.floor(Math.random() * unprotectedCrops.length)];
-      targetTx = pick.tx;
-      targetTy = pick.ty;
-    } else if (protectedCrops.length > 0) {
-      const pick = protectedCrops[Math.floor(Math.random() * protectedCrops.length)];
-      targetTx = pick.tx;
-      targetTy = pick.ty;
-      scarecrowRef = pick.sc;
-    }
-
-    const targetX = targetTx * TILE_SIZE + 8;
-    const targetY = targetTy * TILE_SIZE + 8;
-    const fromLeft = Math.random() < 0.5;
-    const startX = targetX + (fromLeft ? -145 : 145);
-    const startY = Math.max(16, targetY - 95);
-
-    const shadow = this.add.ellipse(startX, startY + 3, 10, 4, 0x101418, 0.2).setDepth(startY - 1);
-    const sprite = this.add
-      .sprite(startX, startY - 95, "ani_crow", 36)
-      .setOrigin(0.5, 0.76)
-      .setScale(0.84)
-      .setDepth(15800)
-      .play("crow_flap");
-
-    this.crows.push({
-      sprite,
-      shadow,
-      x: startX,
-      y: startY,
-      altitude: 95,
-      targetX,
-      targetY,
-      vx: 0,
-      vy: 0,
-      state: "swoop_in",
-      timerMs: 0,
-      scarecrowRef,
+      // Show crisp red-gold nibble progress gauge while crow is actively eating an unprotected seed/plant!
+      const showGauge = c.phase === "pecking" && c.eatProgress > 0.02;
+      c.alertGroup.setVisible(showGauge);
+      if (showGauge) {
+        c.alertGroup.setPosition(c.x, c.y - 16);
+        c.alertFill.width = Math.max(1, Math.round(16 * Math.min(1, c.eatProgress)));
+        c.nibbleAccumMs += deltaMs;
+        if (c.nibbleAccumMs >= 650) {
+          c.nibbleAccumMs = 0;
+          this.juice.spawnBurst(c.x, c.y - 1, 0x8f5d38, 3, 14);
+        }
+      }
     });
   }
 
@@ -1562,7 +1534,7 @@ export class WorldScene extends Phaser.Scene {
 
   private updateCursorAndPrompts(): void {
     this.cursorGraphics.clear();
-    if (this.isModalOpen || this.fishing.phase !== "idle") {
+    if (this.isModalOpen || this.fishing.phase !== "idle" || this.net.localPlayer?.inBed) {
       this.emitContextPrompt(null);
       if (this.game.canvas) this.game.canvas.style.cursor = "default";
       return;

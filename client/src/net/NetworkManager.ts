@@ -80,6 +80,8 @@ export class NetworkManager {
   public onFishOffer?: (offer: FishingBiteOffer) => void;
   public onDaySummary?: (summary: DaySummaryPayload) => void;
   public onDayStarted?: (info: { day: number; season: string; year: number; weather: string }) => void;
+  public onSleepTuckIn?: (info: { passedOut?: boolean }) => void;
+  public onSleepCancel?: () => void;
   public onSaveExport?: (data: unknown) => void;
   public onDisconnected?: (code: number) => void;
   public onReconnected?: () => void;
@@ -198,6 +200,8 @@ export class NetworkManager {
     room.onMessage("fish_offer", (offer: FishingBiteOffer) => this.onFishOffer?.(offer));
     room.onMessage("day_summary", (summary: DaySummaryPayload) => this.onDaySummary?.(summary));
     room.onMessage("day_started", (info: any) => this.onDayStarted?.(info));
+    room.onMessage("sleep_tuck_in", (info: any) => this.onSleepTuckIn?.(info || {}));
+    room.onMessage("sleep_cancel", () => this.onSleepCancel?.());
     room.onMessage("save_export", (data: unknown) => this.onSaveExport?.(data));
     room.onLeave((code) => {
       if (this.intentionalLeave) return;

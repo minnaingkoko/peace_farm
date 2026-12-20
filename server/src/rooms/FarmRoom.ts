@@ -45,6 +45,7 @@ import {
 import {
   AnimalState,
   ChestState,
+  CrowState,
   DroppedItemState,
   FarmRoomState,
   InventorySlot,
@@ -103,8 +104,22 @@ export class FarmRoom extends Room {
   private summaryPaused = false;
   private summaryReadyClients = new Set<string>();
   private summaryTimeout: ReturnType<typeof setTimeout> | null = null;
+  private sleepDelayTimeout: ReturnType<typeof setTimeout> | null = null;
   private timeAccumMs = 0;
   private animalTickAccumMs = 0;
+  private crowSpawnAccumMs = 9_000;
+  private daytimeCrowsEatenToday = 0;
+  private crowMeta = new Map<
+    string,
+    {
+      startX: number;
+      startY: number;
+      elapsedMs: number;
+      flightMs: number;
+      isRaid: boolean;
+      guardianId?: string;
+    }
+  >();
   private autoSaveAccumMs = 0;
 
   onCreate(options: JoinOptions): void {
@@ -218,6 +233,7 @@ export class FarmRoom extends Room {
 
   onDispose(): void {
     if (this.summaryTimeout) clearTimeout(this.summaryTimeout);
+    if (this.sleepDelayTimeout) clearTimeout(this.sleepDelayTimeout);
     saveFarmToDisk(this.state, this.shippingBin, this.playerProfiles);
     console.log(`[FarmRoom] Disposed & saved farm ${this.state.roomCode}`);
   }
@@ -298,6 +314,11 @@ export class FarmRoom extends Room {
       this.tickAnimals();
     }
 
+    // 2b. Live Farm Crow raids (eats unprotected seeds/plants unless shooed away or guarded by a Scarecrow!)
+    if (!this.summaryPaused) {
+      this.tickCrows(dt);
+    }
+
     // 3. Auto-save every 60s
     this.autoSaveAccumMs += dt;
     if (this.autoSaveAccumMs >= 60_000) {
@@ -338,6 +359,229 @@ export class FarmRoom extends Room {
     });
   }
 
+  private tickCrows(dt: number): void {
+    const mins = this.state.minutesOfDay;
+    const isDayClear =
+      mins >= 360 && mins < 1140 && this.state.weather !== "rain" && this.state.weather !== "snow";
+
+    // Gather Scarecrows on the farm
+    const scarecrows: WorldObjectState[] = [];
+    this.state.worldObjects.forEach((o) => {
+      if (o.zone === "farm" && o.kind === "scarecrow") scarecrows.push(o);
+    });
+
+    // Spawn a live crow if at least one player is on the farm (or unprotected crops exist!)
+    let playerOnFarm = false;
+    this.state.players.forEach((p) => {
+      if (p.zone === "farm") playerOnFarm = true;
+    });
+
+    if (isDayClear && playerOnFarm && this.state.crows.size < 1) {
+      this.crowSpawnAccumMs += dt;
+      const unprotected: TileFarmState[] = [];
+      const protectedTiles: Array<{ tile: TileFarmState; guardian: WorldObjectState }> = [];
+      this.state.tilledTiles.forEach((t) => {
+        if (!t.cropId) return;
+        const g = scarecrows.find((sc) => Math.hypot(t.tx - sc.tx, t.ty - sc.ty) <= SCARECROW_RADIUS_TILES);
+        if (g) protectedTiles.push({ tile: t, guardian: g });
+        else unprotected.push(t);
+      });
+
+      const hasRaidTarget = unprotected.length > 0 && this.daytimeCrowsEatenToday < 2;
+      const intervalMs = hasRaidTarget ? 16_000 : 26_000;
+
+      if (this.crowSpawnAccumMs >= intervalMs) {
+        this.crowSpawnAccumMs = 0;
+        let targetTx = 10 + Math.floor(Math.random() * 10);
+        let targetTy = 14 + Math.floor(Math.random() * 8);
+        let isRaid = false;
+        let guardianId: string | undefined;
+
+        if (hasRaidTarget) {
+          const pick = unprotected[Math.floor(Math.random() * unprotected.length)];
+          targetTx = pick.tx;
+          targetTy = pick.ty;
+          isRaid = true;
+        } else if (protectedTiles.length > 0) {
+          const pick = protectedTiles[Math.floor(Math.random() * protectedTiles.length)];
+          targetTx = pick.tile.tx;
+          targetTy = pick.tile.ty;
+          guardianId = pick.guardian.id;
+        }
+
+        const targetX = targetTx * TILE_SIZE + 8;
+        const targetY = targetTy * TILE_SIZE + 8;
+        const fromLeft = Math.random() < 0.5;
+        const startX = Math.max(16, Math.min(MAPS.farm.width * TILE_SIZE - 16, targetX + (fromLeft ? -135 : 135)));
+        const startY = Math.max(24, targetY - 84);
+
+        const crow = new CrowState();
+        crow.id = nextObjId("crow");
+        crow.x = startX;
+        crow.y = startY;
+        crow.targetTx = targetTx;
+        crow.targetTy = targetTy;
+        crow.phase = "swoop";
+        crow.facing = targetX >= startX ? "right" : "left";
+        crow.eatProgress = 0;
+        this.state.crows.set(crow.id, crow);
+        this.crowMeta.set(crow.id, {
+          startX,
+          startY,
+          elapsedMs: 0,
+          flightMs: 1850,
+          isRaid,
+          guardianId,
+        });
+      }
+    }
+
+    // Advance active crows
+    const toRemove: string[] = [];
+    this.state.crows.forEach((crow, id) => {
+      const meta = this.crowMeta.get(id);
+      if (!meta) {
+        toRemove.push(id);
+        return;
+      }
+      meta.elapsedMs += dt;
+
+      const targetX = crow.targetTx * TILE_SIZE + 8;
+      const targetY = crow.targetTy * TILE_SIZE + 8;
+
+      if (crow.phase === "swoop") {
+        const t = Math.min(1, meta.elapsedMs / meta.flightMs);
+        crow.x = Math.round(meta.startX + (targetX - meta.startX) * t);
+        crow.y = Math.round(meta.startY + (targetY - meta.startY) * t);
+        crow.facing = targetX >= meta.startX ? "right" : "left";
+
+        // If crow enters a Scarecrow's 8-tile protection radius, scare it away immediately!
+        const guardian = scarecrows.find(
+          (sc) => Math.hypot(crow.x - (sc.tx * TILE_SIZE + 8), crow.y - (sc.ty * TILE_SIZE + 8)) <= SCARECROW_RADIUS_TILES * TILE_SIZE
+        );
+        if (guardian && t >= 0.45) {
+          guardian.crowsScared += 1;
+          crow.phase = "scared";
+          crow.eatProgress = 0;
+          meta.elapsedMs = 0;
+          this.broadcastEffect({
+            zone: "farm",
+            kind: "crow_scare",
+            tx: Math.floor(crow.x / TILE_SIZE),
+            ty: Math.floor(crow.y / TILE_SIZE),
+            x: crow.x,
+            y: crow.y,
+            text: "Scared off!",
+          });
+          return;
+        }
+
+        if (t >= 1) {
+          crow.x = targetX;
+          crow.y = targetY;
+          crow.phase = "pecking";
+          meta.elapsedMs = 0;
+        }
+      } else if (crow.phase === "pecking") {
+        // Check if any Scarecrow was just placed nearby!
+        const guardian = scarecrows.find(
+          (sc) => Math.hypot(crow.targetTx - sc.tx, crow.targetTy - sc.ty) <= SCARECROW_RADIUS_TILES
+        );
+        if (guardian) {
+          guardian.crowsScared += 1;
+          crow.phase = "scared";
+          crow.eatProgress = 0;
+          meta.elapsedMs = 0;
+          this.broadcastEffect({
+            zone: "farm",
+            kind: "crow_scare",
+            tx: crow.targetTx,
+            ty: crow.targetTy,
+            text: "Scared off!",
+          });
+          return;
+        }
+
+        // Check if any player runs close to shoo the crow away!
+        let shooedBy: PlayerState | null = null;
+        this.state.players.forEach((p) => {
+          if (p.zone === "farm" && Math.hypot(p.x - crow.x, p.y - crow.y) <= 58) {
+            shooedBy = p;
+          }
+        });
+        if (shooedBy || !isDayClear) {
+          crow.phase = "flee";
+          crow.eatProgress = 0;
+          meta.elapsedMs = 0;
+          if (shooedBy) {
+            this.broadcastEffect({
+              zone: "farm",
+              kind: "crow_scare",
+              tx: crow.targetTx,
+              ty: crow.targetTy,
+              text: "Shooed away!",
+            });
+          }
+          return;
+        }
+
+        if (meta.isRaid) {
+          const tile = this.state.tilledTiles.get(tileKey(crow.targetTx, crow.targetTy));
+          if (!tile || !tile.cropId) {
+            crow.phase = "flee";
+            crow.eatProgress = 0;
+            meta.elapsedMs = 0;
+            return;
+          }
+          // Crow nibbles unprotected seed/plant over ~5.0 seconds so attentive players can shoo it away!
+          const eatDurationMs = 5000;
+          crow.eatProgress = Math.min(1, meta.elapsedMs / eatDurationMs);
+          if (meta.elapsedMs >= eatDurationMs) {
+            const cropName = CROPS_BY_ID[tile.cropId]?.name || "crop";
+            tile.cropId = "";
+            tile.stage = 0;
+            tile.daysGrown = 0;
+            tile.regrowing = false;
+            this.daytimeCrowsEatenToday += 1;
+            crow.phase = "flee";
+            crow.eatProgress = 0;
+            meta.elapsedMs = 0;
+            this.broadcastEffect({
+              zone: "farm",
+              kind: "crow_eat",
+              tx: crow.targetTx,
+              ty: crow.targetTy,
+              text: `Crow ate ${cropName}!`,
+            });
+            this.clients.forEach((cl) => {
+              this.sendToast(
+                cl,
+                `A crow ate your unprotected ${cropName}! Place a Scarecrow to guard an 8-tile radius.`,
+                "error"
+              );
+            });
+          }
+        } else if (meta.elapsedMs >= 5500) {
+          crow.phase = "flee";
+          meta.elapsedMs = 0;
+        }
+      } else {
+        // "scared" or "flee": climb away and despawn cleanly after 2.2s
+        const dirX = crow.facing === "right" ? 1 : -1;
+        crow.x = Math.round(crow.x + dirX * 26);
+        crow.y = Math.round(crow.y - 18);
+        if (meta.elapsedMs >= 2100) {
+          toRemove.push(id);
+        }
+      }
+    });
+
+    for (const id of toRemove) {
+      this.state.crows.delete(id);
+      this.crowMeta.delete(id);
+    }
+  }
+
   // ==================== MESSAGE HANDLERS ====================
 
   private registerMessageHandlers(): void {
@@ -351,10 +595,12 @@ export class FarmRoom extends Room {
 
       const x = Math.max(8, Math.min(map.width * TILE_SIZE - 8, Number(msg.x) || p.x));
       const y = Math.max(8, Math.min(map.height * TILE_SIZE - 8, Number(msg.y) || p.y));
-      // Cancel bed state if player walks away
-      if (p.inBed && (Math.abs(x - p.x) > 4 || Math.abs(y - p.y) > 4)) {
+      // While tucked in bed, ignore stationary move heartbeats; only actual movement gets out of bed!
+      if (p.inBed) {
+        if (!msg.moving) return;
         p.inBed = false;
         this.updatePlayerCounts();
+        this.cancelPendingSleep();
       }
       p.x = x;
       p.y = y;
@@ -1294,15 +1540,19 @@ export class FarmRoom extends Room {
     // 3. Check Farmhouse Beds
     if (zone === "farmhouse") {
       const bedSpot = MAPS.farmhouse.interactSpots.find(
-        (s) => s.kind === "bed" && Math.hypot(ptx - s.tx, pty - s.ty) <= 2.2
+        (s) => s.kind === "bed" && Math.hypot(ptx - s.tx, pty - s.ty) <= 2.4
       );
-      if (bedSpot && Math.hypot(tx - bedSpot.tx, ty - bedSpot.ty) <= 2.0) {
+      if (bedSpot && Math.hypot(tx - bedSpot.tx, ty - bedSpot.ty) <= 2.4) {
         p.x = bedSpot.tx * TILE_SIZE + 8;
         p.y = bedSpot.ty * TILE_SIZE + 8;
         p.inBed = !p.inBed;
         p.anim = p.inBed ? "sleep" : "idle";
         this.updatePlayerCounts();
-        this.checkAllSleeping();
+        if (!p.inBed) {
+          this.cancelPendingSleep();
+        } else {
+          this.checkAllSleeping();
+        }
         return;
       }
     }
@@ -1624,14 +1874,36 @@ export class FarmRoom extends Room {
 
   // ==================== OVERNIGHT & DAY TRANSITION ====================
 
+  private cancelPendingSleep(): void {
+    if (this.sleepDelayTimeout) {
+      clearTimeout(this.sleepDelayTimeout);
+      this.sleepDelayTimeout = null;
+      this.broadcast("sleep_cancel", {});
+    }
+  }
+
   private checkAllSleeping(): void {
-    if (this.summaryPaused || this.state.players.size === 0) return;
+    if (this.summaryPaused || this.sleepDelayTimeout || this.state.players.size === 0) return;
     let allInBed = true;
     this.state.players.forEach((p) => {
       if (!p.inBed) allInBed = false;
     });
     if (allInBed) {
-      this.advanceToNextDay(false);
+      // Cozy unhurried bedtime tuck-in: let players see themselves tucked in with Zzz & twilight before nightfall!
+      this.broadcast("sleep_tuck_in", { passedOut: false });
+      this.sleepDelayTimeout = setTimeout(() => {
+        this.sleepDelayTimeout = null;
+        // Double-check everyone is still tucked in
+        let stillAllInBed = this.state.players.size > 0;
+        this.state.players.forEach((p) => {
+          if (!p.inBed) stillAllInBed = false;
+        });
+        if (stillAllInBed) {
+          this.advanceToNextDay(false);
+        } else {
+          this.broadcast("sleep_cancel", {});
+        }
+      }, 1550);
     }
   }
 
@@ -1645,9 +1917,17 @@ export class FarmRoom extends Room {
   }
 
   private advanceToNextDay(passedOut: boolean): void {
+    if (this.sleepDelayTimeout) {
+      clearTimeout(this.sleepDelayTimeout);
+      this.sleepDelayTimeout = null;
+    }
     if (this.summaryPaused) return;
     this.summaryPaused = true;
     this.summaryReadyClients.clear();
+    this.state.crows.clear();
+    this.crowMeta.clear();
+    this.daytimeCrowsEatenToday = 0;
+    this.crowSpawnAccumMs = 7_000;
 
     const completedDay = this.state.day;
     const completedSeason = this.state.season as Season;
@@ -1721,6 +2001,7 @@ export class FarmRoom extends Room {
 
     // 3b. Overnight Crow Raids & Scarecrow Defense (classic Stardew 8-tile circular protection!)
     let crowsEaten = 0;
+    const crowsEatenNames: string[] = [];
     let crowsScared = 0;
     const scarecrows: WorldObjectState[] = [];
     this.state.worldObjects.forEach((o) => {
@@ -1731,7 +2012,7 @@ export class FarmRoom extends Room {
       if (t.cropId) plantedTiles.push(t);
     });
     if (plantedTiles.length >= CROW_MIN_CROPS) {
-      const visits = plantedTiles.length >= 16 ? 2 : 1;
+      const visits = plantedTiles.length >= 12 ? 2 : 1;
       const visited = new Set<string>();
       for (let v = 0; v < visits; v++) {
         const pick = plantedTiles[Math.floor(Math.random() * plantedTiles.length)];
@@ -1744,13 +2025,15 @@ export class FarmRoom extends Room {
         if (guardian) {
           guardian.crowsScared += 1;
           crowsScared += 1;
-        } else if (Math.random() < 0.65) {
-          // Hungry crow eats the unprotected crop!
+        } else if (Math.random() < 0.85) {
+          // Hungry crow eats the unprotected seed or plant overnight!
+          const cropName = CROPS_BY_ID[pick.cropId]?.name || "Crop";
           pick.cropId = "";
           pick.stage = 0;
           pick.daysGrown = 0;
           pick.regrowing = false;
           crowsEaten += 1;
+          crowsEatenNames.push(cropName);
         }
       }
     }
@@ -1826,14 +2109,15 @@ export class FarmRoom extends Room {
       totalEarned,
       newTreasuryGold: this.state.gold,
       crowsEaten,
+      crowsEatenNames,
       crowsScared,
     };
 
     this.broadcast("day_summary", payload);
 
-    // Auto-continue after 15s even if someone stepped away
+    // Generous 45s safety auto-continue for AFK co-op players so nobody feels rushed reading the summary
     if (this.summaryTimeout) clearTimeout(this.summaryTimeout);
-    this.summaryTimeout = setTimeout(() => this.finishDayTransition(), 15_000);
+    this.summaryTimeout = setTimeout(() => this.finishDayTransition(), 45_000);
   }
 
   private finishDayTransition(): void {

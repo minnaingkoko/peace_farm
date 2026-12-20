@@ -169,6 +169,7 @@ export interface DaySummaryPayload {
   totalEarned: number;
   newTreasuryGold: number;
   crowsEaten?: number;
+  crowsEatenNames?: string[];
   crowsScared?: number;
 }
 
@@ -211,7 +212,8 @@ export interface EffectBroadcast {
     | "music"
     | "hearth"
     | "weed_cut"
-    | "crow_scare";
+    | "crow_scare"
+    | "crow_eat";
   tx: number;
   ty: number;
   x?: number;

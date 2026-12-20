@@ -66,6 +66,9 @@ export class HudManager {
   private modalHost: HTMLDivElement;
   private toastStack: HTMLDivElement;
   private reconnectBanner: HTMLDivElement;
+  private sleepVeil: HTMLDivElement;
+  private dawnBanner: HTMLDivElement;
+  private sleepTimers: number[] = [];
 
   private activeModal: ActiveModal = { type: "none" };
   private selectedInvSlot: number | null = null;
@@ -144,6 +147,27 @@ export class HudManager {
     this.reconnectBanner = document.createElement("div");
     this.reconnectBanner.className = "reconnect-banner hidden";
     this.root.appendChild(this.reconnectBanner);
+
+    // Native-resolution silky Nightfall & Golden Sunrise transition curtain (immune to Phaser 3x camera zoom!)
+    this.sleepVeil = document.createElement("div");
+    this.sleepVeil.className = "sleep-veil";
+    const starsHtml = Array.from({ length: 28 }, (_, i) => {
+      const left = ((i * 37 + 11) % 94) + 3;
+      const top = ((i * 53 + 7) % 68) + 4;
+      const sz = i % 3 === 0 ? 4 : i % 2 === 0 ? 3 : 2;
+      const delay = ((i * 29) % 24) / 10;
+      return `<span class="night-star" style="left:${left}%;top:${top}%;width:${sz}px;height:${sz}px;animation-delay:${delay}s;"></span>`;
+    }).join("");
+    this.sleepVeil.innerHTML = `
+      <div class="sleep-stars">${starsHtml}<div class="night-moon"></div></div>
+      <div class="sleep-caption" id="sleep-caption"></div>
+      <div class="sunrise-glow"></div>
+    `;
+    this.root.insertBefore(this.sleepVeil, this.modalHost);
+
+    this.dawnBanner = document.createElement("div");
+    this.dawnBanner.className = "dawn-banner";
+    this.root.appendChild(this.dawnBanner);
 
     this.bindGlobalKeys();
     this.bindChatAndEmotes();
@@ -342,13 +366,93 @@ export class HudManager {
     }
   }
 
-  public openDaySummary(payload: DaySummaryPayload): void {
-    this.setModal({ type: "day_summary", payload });
+  private clearSleepTimers(): void {
+    for (const t of this.sleepTimers) window.clearTimeout(t);
+    this.sleepTimers = [];
   }
 
-  public closeDaySummary(): void {
+  /** Phase 1: Soft evening twilight dim right as players tuck into bed */
+  public beginSleepTuckIn(passedOut = false): void {
+    this.clearSleepTimers();
+    this.contextBar.innerHTML = "";
+    const cap = this.sleepVeil.querySelector("#sleep-caption") as HTMLElement | null;
+    if (cap) cap.textContent = passedOut ? "Getting sleepy..." : "Tucking in for the night...";
+    this.sleepVeil.classList.remove("phase-night", "phase-sunrise", "phase-clear");
+    this.sleepVeil.classList.add("phase-tuck");
+  }
+
+  /** Smoothly cancels twilight if a player hops back out of bed before nightfall */
+  public cancelSleepTuckIn(): void {
+    this.clearSleepTimers();
+    this.sleepVeil.classList.remove("phase-tuck", "phase-night", "phase-sunrise");
+  }
+
+  /** Phase 2: Deep starry midnight curtain -> calm pause -> smooth Day Summary parchment card */
+  public openDaySummary(payload: DaySummaryPayload): void {
+    this.clearSleepTimers();
+    const cap = this.sleepVeil.querySelector("#sleep-caption") as HTMLElement | null;
+    if (cap) {
+      cap.textContent = payload.passedOut
+        ? "Past 2:00 AM — you drifted home drowsy..."
+        : "Resting soundly until morning...";
+    }
+    this.sleepVeil.classList.remove("phase-sunrise", "phase-clear");
+    this.sleepVeil.classList.add("phase-tuck", "phase-night");
+
+    // Hold peacefully on the starry night sky so the day's end feels unhurried before revealing earnings!
+    const revealTimer = window.setTimeout(() => {
+      if (cap) cap.textContent = "";
+      this.setModal({ type: "day_summary", payload });
+    }, 1450);
+    this.sleepTimers.push(revealTimer);
+  }
+
+  /** Phase 3: Warm golden dawn crossfade -> crisp sunlit morning room + cozy Dawn Banner */
+  public closeDaySummary(info?: { day: number; season: string; year: number; weather: string }): void {
+    this.clearSleepTimers();
     if (this.activeModal.type === "day_summary") {
       this.setModal({ type: "none" });
+    }
+    const cap = this.sleepVeil.querySelector("#sleep-caption") as HTMLElement | null;
+    if (cap) cap.textContent = "";
+
+    // Shift smoothly from starry midnight -> warm peach/gold sunrise glow -> clear daylight!
+    this.sleepVeil.classList.remove("phase-tuck", "phase-night");
+    this.sleepVeil.classList.add("phase-sunrise");
+
+    const fadeOutTimer = window.setTimeout(() => {
+      this.sleepVeil.classList.add("phase-clear");
+    }, 520);
+    const cleanupTimer = window.setTimeout(() => {
+      this.sleepVeil.classList.remove("phase-sunrise", "phase-clear");
+    }, 1750);
+    this.sleepTimers.push(fadeOutTimer, cleanupTimer);
+
+    // Cozy non-blocking Stardew Morning Dawn Banner
+    if (info) {
+      const seasonInfo = SEASON_META[info.season] || SEASON_META.spring;
+      const weatherInfo = WEATHER_META[info.weather] || WEATHER_META.sunny;
+      const weatherPhrase =
+        info.weather === "rain"
+          ? "Gentle Rain"
+          : info.weather === "snow"
+          ? "Snowy Morning"
+          : info.weather === "windy"
+          ? "Breezy Morning"
+          : "Sunny Morning";
+      this.dawnBanner.innerHTML = `
+        <div class="pixel-panel dawn-banner-card">
+          <div class="dawn-banner-title hud-inline">${renderUiSpriteHtml(seasonInfo.icon, 18)} <span>${seasonInfo.label} · Day ${info.day}, Year ${info.year}</span></div>
+          <div class="dawn-banner-sub hud-inline">${renderUiSpriteHtml(weatherInfo.icon, 14)} <span>${weatherPhrase} · 6:00 AM</span></div>
+        </div>
+      `;
+      const showBannerTimer = window.setTimeout(() => {
+        this.dawnBanner.classList.add("visible");
+      }, 650);
+      const hideBannerTimer = window.setTimeout(() => {
+        this.dawnBanner.classList.remove("visible");
+      }, 3300);
+      this.sleepTimers.push(showBannerTimer, hideBannerTimer);
     }
   }
 
@@ -1496,9 +1600,14 @@ export class HudManager {
     const nextSeasonInfo = SEASON_META[p.nextSeason] || SEASON_META.spring;
     const nextWeatherInfo = WEATHER_META[p.nextWeather] || WEATHER_META.sunny;
 
+    const eatenDetail =
+      p.crowsEatenNames && p.crowsEatenNames.length > 0
+        ? ` (${p.crowsEatenNames.join(", ")})`
+        : "";
+
     this.modalHost.innerHTML = `
-      <div class="modal-backdrop">
-        <div class="pixel-panel modal-box" style="max-width:520px;">
+      <div class="modal-backdrop day-summary-backdrop">
+        <div class="pixel-panel modal-box day-summary-box" style="max-width:520px;">
           <div class="modal-header">
             <h2 class="hud-inline">${renderUiSpriteHtml("gold_chest", 20)} <span>End of ${p.completedSeason.toUpperCase()} Day ${p.completedDay}, Y${p.completedYear}</span></h2>
           </div>
@@ -1510,7 +1619,7 @@ export class HudManager {
             }
             ${
               (p.crowsEaten ?? 0) > 0
-                ? `<p style="color:#9e3819;background:#fff0e3;border:2px solid #d48957;border-radius:6px;padding:6px 10px;font-size:11px;margin:0 0 10px;">A hungry crow ate <strong>${p.crowsEaten}</strong> unprotected crop${p.crowsEaten === 1 ? "" : "s"} overnight! Cut wild weeds for Fiber and craft a Scarecrow to protect an 8-tile radius.</p>`
+                ? `<p style="color:#9e3819;background:#fff0e3;border:2px solid #d48957;border-radius:6px;padding:6px 10px;font-size:11px;margin:0 0 10px;">A hungry crow ate <strong>${p.crowsEaten}</strong> unprotected crop${p.crowsEaten === 1 ? "" : "s"}${this.esc(eatenDetail)} overnight! Cut wild weeds for Fiber and craft a Scarecrow to protect an 8-tile radius.</p>`
                 : (p.crowsScared ?? 0) > 0
                 ? `<p style="color:#2b6630;background:#ecfae8;border:2px solid #7ab86c;border-radius:6px;padding:6px 10px;font-size:11px;margin:0 0 10px;">Your Scarecrow scared away <strong>${p.crowsScared}</strong> hungry crow${p.crowsScared === 1 ? "" : "s"} overnight — all nearby crops stayed safe!</p>`
                 : ""

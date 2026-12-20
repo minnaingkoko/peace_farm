@@ -36,38 +36,46 @@ export class JuiceEffects {
     });
   }
 
-  public playIrisClose(onDone?: () => void): void {
-    const w = this.scene.scale.width;
-    const h = this.scene.scale.height;
-    const maxR = Math.hypot(w / 2, h / 2) + 40;
-    const state = { r: maxR };
-    audioManager.playSfx("sleep", 0.8, 0);
+  /** Gently drifts cozy floating "Zzz" puffs above a tucked-in farmer */
+  public spawnSleepZzz(x: number, y: number): void {
+    const delays = [0, 440, 880];
+    delays.forEach((delay, idx) => {
+      this.scene.time.delayedCall(delay, () => {
+        const txt = this.scene.add
+          .text(x + 6 + idx * 2, y - 14, idx === 0 ? "z" : idx === 1 ? "Z" : "Zzz", {
+            fontFamily: "PixelFont, monospace",
+            fontSize: idx === 2 ? "9px" : "8px",
+            color: "#cfe2ff",
+            stroke: "#161d33",
+            strokeThickness: 3,
+          })
+          .setOrigin(0.5)
+          .setResolution(2)
+          .setAlpha(0)
+          .setDepth(19500);
 
-    this.scene.tweens.add({
-      targets: state,
-      r: 0,
-      duration: 620,
-      ease: "Cubic.easeIn",
-      onUpdate: () => this.drawIris(state.r),
-      onComplete: () => {
-        this.fadeOverlay.setSize(w + 64, h + 64).setAlpha(1);
-        this.irisGraphics.clear();
-        onDone?.();
-      },
+        this.scene.tweens.add({
+          targets: txt,
+          y: y - 34,
+          x: x + 12 + idx * 3,
+          alpha: { from: 0.95, to: 0 },
+          duration: 1150,
+          ease: "Sine.easeOut",
+          onComplete: () => txt.destroy(),
+        });
+      });
     });
   }
 
+  public playIrisClose(onDone?: () => void): void {
+    audioManager.playSfx("sleep", 0.72, 0);
+    onDone?.();
+  }
+
   public playSunriseOpen(): void {
-    this.fadeOverlay.setFillStyle(0xf8d9a0, 1);
-    this.scene.tweens.add({
-      targets: this.fadeOverlay,
-      alpha: 0,
-      duration: 750,
-      ease: "Sine.easeOut",
-      onComplete: () => {
-        this.fadeOverlay.setFillStyle(0x0d1218, 0);
-      },
-    });
+    // Handled smoothly by the native-resolution Dawn Veil in HudManager (no zoomed canvas flash!)
+    this.fadeOverlay.setAlpha(0);
+    this.irisGraphics.clear();
   }
 
   private drawIris(radius: number): void {
@@ -387,6 +395,13 @@ export class JuiceEffects {
         this.spawnBurst(x, y - 8, 0xffe484, 5, 24);
         this.spawnFloatText(x, y - 14, fx.text || "Scared off!", "#ffe999");
         audioManager.playSfx("cozy_pop", 0.55, 0.1, 1.35);
+        break;
+      case "crow_eat":
+        this.spawnBurst(x, y - 4, 0x262833, 10, 34);
+        this.spawnBurst(x, y - 2, 0x8f5d38, 8, 24);
+        this.spawnBurst(x, y - 4, 0x7cc956, 7, 26);
+        this.spawnFloatText(x, y - 14, fx.text || "Crow ate crop!", "#ff9978");
+        audioManager.playSfx("hit", 0.55, 0.08, 1.25);
         break;
     }
   }

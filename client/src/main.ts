@@ -94,9 +94,11 @@ async function bootstrap(): Promise<void> {
             hudRoot,
             onHudRefresh: () => hud.scheduleRefresh(),
             onContextPrompt: (prompt: { key: string; label: string } | null) => hud.setContextPrompt(prompt),
+            onSleepTuckInUi: (passedOut: boolean) => hud.beginSleepTuckIn(passedOut),
+            onSleepCancelUi: () => hud.cancelSleepTuckIn(),
             onDaySummaryUi: (payload: any) => hud.openDaySummary(payload),
-            onDayStartedUi: () => {
-              hud.closeDaySummary();
+            onDayStartedUi: (info?: { day: number; season: string; year: number; weather: string }) => {
+              hud.closeDaySummary(info);
               hud.scheduleRefresh();
             },
           });

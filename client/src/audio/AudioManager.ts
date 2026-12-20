@@ -185,6 +185,58 @@ export class AudioManager {
     this.rainAudio.volume = this.getTargetRainVolume();
   }
 
+  /** Smoothly lowers music volume toward silence (e.g., peaceful bedtime tuck-in) */
+  public fadeOutMusic(durationMs = 1200): void {
+    if (this.fadeTimer !== null) {
+      window.clearInterval(this.fadeTimer);
+      this.fadeTimer = null;
+    }
+    const active = this.activeSlot === "A" ? this.musicA : this.musicB;
+    const startVol = active.volume;
+    if (startVol <= 0.005) return;
+    const steps = Math.max(8, Math.round(durationMs / 60));
+    let step = 0;
+    this.fadeTimer = window.setInterval(() => {
+      step++;
+      const t = Math.min(1, step / steps);
+      active.volume = Math.max(0, startVol * (1 - t));
+      if (t >= 1) {
+        if (this.fadeTimer !== null) {
+          window.clearInterval(this.fadeTimer);
+          this.fadeTimer = null;
+        }
+      }
+    }, 60);
+  }
+
+  /** Gently swells active music track back up to target volume (e.g., morning sunrise wake-up) */
+  public restoreMusicVolume(durationMs = 1200): void {
+    if (this.fadeTimer !== null) {
+      window.clearInterval(this.fadeTimer);
+      this.fadeTimer = null;
+    }
+    const active = this.activeSlot === "A" ? this.musicA : this.musicB;
+    const startVol = active.volume;
+    const targetVol = this.getTargetMusicVolume();
+    if (Math.abs(targetVol - startVol) <= 0.01) {
+      active.volume = targetVol;
+      return;
+    }
+    const steps = Math.max(8, Math.round(durationMs / 60));
+    let step = 0;
+    this.fadeTimer = window.setInterval(() => {
+      step++;
+      const t = Math.min(1, step / steps);
+      active.volume = Math.max(0, Math.min(1, startVol + (targetVol - startVol) * t));
+      if (t >= 1) {
+        if (this.fadeTimer !== null) {
+          window.clearInterval(this.fadeTimer);
+          this.fadeTimer = null;
+        }
+      }
+    }, 60);
+  }
+
   public pickTrackForContext(
     mode: "title" | "world",
     zone: ZoneId = "farm",

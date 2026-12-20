@@ -19,7 +19,7 @@ export const STARTING_GOLD = 200;
 /** Classic Stardew Valley circular crop-protection radius for Scarecrows (in tiles) */
 export const SCARECROW_RADIUS_TILES = 8;
 /** Minimum planted crops on the farm before overnight Crow raids begin */
-export const CROW_MIN_CROPS = 6;
+export const CROW_MIN_CROPS = 3;
 
 export const PLAYER_SPEED = 78;
 export const PLAYER_SPRINT_SPEED = 114;

@@ -101,6 +101,19 @@ export class DroppedItemState extends Schema {
   @type("number") spawnedAt: number = 0;
 }
 
+export class CrowState extends Schema {
+  @type("string") id: string = "";
+  @type("number") x: number = 0;
+  @type("number") y: number = 0;
+  @type("number") targetTx: number = 0;
+  @type("number") targetTy: number = 0;
+  /** "swoop" | "pecking" | "scared" | "flee" */
+  @type("string") phase: string = "swoop";
+  @type("string") facing: string = "left";
+  /** 0..1 progress while actively eating an unprotected seed/plant */
+  @type("number") eatProgress: number = 0;
+}
+
 export class FarmRoomState extends Schema {
   @type("string") roomCode: string = "";
   @type("string") farmName: string = "Meadowbrook Farm";
@@ -121,4 +134,5 @@ export class FarmRoomState extends Schema {
   @type({ map: ChestState }) chests = new MapSchema<ChestState>();
   @type({ map: AnimalState }) animals = new MapSchema<AnimalState>();
   @type({ map: DroppedItemState }) droppedItems = new MapSchema<DroppedItemState>();
+  @type({ map: CrowState }) crows = new MapSchema<CrowState>();
 }
