@@ -304,6 +304,35 @@ export class BootScene extends Phaser.Scene {
       }
     };
 
+    // Isolate each 32x32 floor pattern from Wood_Floor_Tiles.png into its own 32x32 CanvasTexture
+    // so WebGL subpixel UV clamping can never bleed across adjacent swatches (e.g. red tile -> stone)!
+    if (this.textures.exists("wood_floor")) {
+      const srcImg = this.textures.get("wood_floor").getSourceImage() as HTMLImageElement | HTMLCanvasElement;
+      const floorSwatches: Array<{ key: string; sx: number; sy: number }> = [
+        { key: "floor_wood_floor", sx: 32, sy: 0 },
+        { key: "floor_wood_floor_dark", sx: 0, sy: 32 },
+        { key: "floor_wood_parquet", sx: 64, sy: 0 },
+        { key: "floor_wood_diag", sx: 96, sy: 0 },
+        { key: "floor_stone_tile", sx: 0, sy: 64 },
+        { key: "floor_tile_red", sx: 32, sy: 64 },
+        { key: "floor_stone_floor", sx: 64, sy: 64 },
+        { key: "floor_tile_checker", sx: 96, sy: 64 },
+      ];
+      for (const sw of floorSwatches) {
+        if (this.textures.exists(sw.key)) this.textures.remove(sw.key);
+        const ct = this.textures.createCanvas(sw.key, 32, 32);
+        if (ct) {
+          ct.context.imageSmoothingEnabled = false;
+          ct.context.drawImage(srcImg, sw.sx, sw.sy, 32, 32, 0, 0, 32, 32);
+          ct.refresh();
+          ct.add(0, 0, 0, 0, 16, 16);
+          ct.add(1, 0, 16, 0, 16, 16);
+          ct.add(2, 0, 0, 16, 16, 16);
+          ct.add(3, 0, 16, 16, 16, 16);
+        }
+      }
+    }
+
     // Real Bridges
     addFrame("bridge_wood_1", "bridge_wood_h", 0, 8, 48, 56);
     addFrame("bridge_wood_1", "bridge_wood_v", 48, 0, 48, 56);

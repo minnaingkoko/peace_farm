@@ -211,6 +211,13 @@ export interface MapDef {
   height: number;
   isIndoor: boolean;
   interiorTheme?: InteriorWallTheme;
+  /**
+   * Stardew-style thin vertical partition walls drawn ALONG a tile grid line (between column x-1 and x),
+   * spanning rows y..y+len-1. They cost zero floor tiles and only block a thin 6px band.
+   */
+  thinWalls?: Array<{ x: number; y: number; len: number }>;
+  /** Per-room wallpaper themes (a wall face tile picks the theme of the rect containing it) */
+  roomThemes?: Array<{ x: number; y: number; w: number; h: number; theme: InteriorWallTheme }>;
   tiles: BaseTile[][]; // [y][x]
   farmableRects: RectTiles[];
   animalPastureRects: {

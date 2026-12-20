@@ -1,4 +1,5 @@
 import type { ZoneId } from "../types.ts";
+import { TILE_SIZE } from "../constants.ts";
 import type { FootstepSurface, MapDef, RectTiles, WarpPoint } from "./types.ts";
 import { createFarmMap } from "./farmMap.ts";
 import { createFarmhouseMap } from "./farmhouseMap.ts";
@@ -71,6 +72,27 @@ export function isStaticSolidTile(zone: ZoneId, tx: number, ty: number): boolean
     if (n.tx === tx && n.ty === ty) return true;
   }
 
+  return false;
+}
+
+/** True when a pixel-space collision box overlaps any thin Stardew-style partition wall line in this zone. */
+export function thinWallBlocksBox(
+  zone: ZoneId,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number
+): boolean {
+  const walls = MAPS[zone]?.thinWalls;
+  if (!walls) return false;
+  for (const tw of walls) {
+    const lx = tw.x * TILE_SIZE;
+    if (maxX < lx - 3 || minX > lx + 3) continue;
+    const y0 = tw.y * TILE_SIZE;
+    const y1 = (tw.y + tw.len) * TILE_SIZE;
+    if (maxY < y0 || minY >= y1) continue;
+    return true;
+  }
   return false;
 }
 

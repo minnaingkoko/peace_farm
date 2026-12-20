@@ -103,7 +103,7 @@ export function createBeachMap(): MapDef {
       rect: { x: 25, y: 9, w: 1, h: 1 },
       targetZone: "fin_cabin",
       targetTx: 5,
-      targetTy: 11,
+      targetTy: 10,
       targetFacing: "up",
       isDoor: true,
       doorLabel: "Enter Fin's Cabin",

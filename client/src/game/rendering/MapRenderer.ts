@@ -202,6 +202,37 @@ export class MapRenderer {
     const tileAt = (x: number, y: number): BaseTile | undefined =>
       y >= 0 && y < map.height && x >= 0 && x < map.width ? map.tiles[y][x] : undefined;
 
+    const themeAt = (x: number, y: number) => {
+      if (map.roomThemes) {
+        for (const rt of map.roomThemes) {
+          if (x >= rt.x && x < rt.x + rt.w && y >= rt.y && y < rt.y + rt.h) return rt.theme;
+        }
+      }
+      return map.interiorTheme ?? "wood";
+    };
+
+    const hasThinWallAtSeam = (seamX: number, rowY: number): boolean => {
+      if (!map.thinWalls) return false;
+      return map.thinWalls.some((tw) => tw.x === seamX && rowY >= tw.y && rowY < tw.y + tw.len);
+    };
+
+    const hasThinWallColumn = (seamX: number): boolean => {
+      if (!map.thinWalls) return false;
+      return map.thinWalls.some((tw) => tw.x === seamX);
+    };
+
+    const drawFloorSprite = (x: number, y: number, tile: BaseTile, depth = 0) => {
+      const px = x * TILE_SIZE + 8;
+      const py = y * TILE_SIZE + 8;
+      const texKey = `floor_${tile}`;
+      const subFrame = (y % 2) * 2 + (x % 2);
+      if (this.scene.textures.exists(texKey)) {
+        this.staticGroup.push(this.scene.add.image(px, py, texKey, subFrame).setDepth(depth));
+        return;
+      }
+      this.staticGroup.push(this.scene.add.image(px, py, "wood_floor", (y % 2) * 8 + 2 + (x % 2)).setDepth(depth));
+    };
+
     const inFarmable = (x: number, y: number) =>
       map.farmableRects.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
 
@@ -551,24 +582,19 @@ export class MapRenderer {
         } else if (tile === "void") {
           // Empty cutaway exterior void for authentic stepped / L-shaped Stardew room silhouettes!
         } else if (isInteriorFloor(tile)) {
-          // Wood_Floor_Tiles.png is 8 cols x 8 rows (2x2 pattern blocks per material!)
-          let fFrame = (y % 2) * 8 + 2 + (x % 2); // wood_floor: warm honey horizontal planks
-          if (tile === "wood_floor_dark") fFrame = (2 + (y % 2)) * 8 + (x % 2);
-          else if (tile === "wood_parquet") fFrame = (y % 2) * 8 + 4 + (x % 2);
-          else if (tile === "wood_diag") fFrame = (y % 2) * 8 + 6 + (x % 2);
-          else if (tile === "stone_floor") fFrame = (4 + (y % 2)) * 8 + 4 + (x % 2);
-          else if (tile === "stone_tile") fFrame = (4 + (y % 2)) * 8 + (x % 2);
-          else if (tile === "tile_checker") fFrame = (4 + (y % 2)) * 8 + 6 + (x % 2);
-          else if (tile === "tile_red") fFrame = (4 + (y % 2)) * 8 + 2 + (x % 2);
-          const img = this.scene.add.image(px, py, "wood_floor", fFrame).setDepth(0);
-          this.staticGroup.push(img);
+          drawFloorSprite(x, y, tile, 0);
 
-          // Automatic crisp timber threshold moldings wherever two DIFFERENT floor materials meet!
+          // Automatic crisp timber inlays for in-room floor transitions; open room doorways stay flush & inviting!
           const eastT = tileAt(x + 1, y);
-          if (isInteriorFloor(eastT) && eastT !== tile) {
-            this.staticGroup.push(this.scene.add.rectangle(px + 7.5, py, 2.5, 16, 0x5c361c).setDepth(0.9));
-            this.staticGroup.push(this.scene.add.rectangle(px + 6.3, py, 0.8, 16, 0x2a170c, 0.7).setDepth(0.92));
-            this.staticGroup.push(this.scene.add.rectangle(px + 8.7, py, 0.8, 16, 0x2a170c, 0.7).setDepth(0.92));
+          if (isInteriorFloor(eastT) && eastT !== tile && !hasThinWallAtSeam(x + 1, y)) {
+            if (hasThinWallColumn(x + 1)) {
+              // Flush 1px flat floor join line across open Stardew room doorways (never blocks doorway visually!)
+              this.staticGroup.push(this.scene.add.rectangle(px + 8, py, 1, 16, 0x1c1008, 0.24).setDepth(0.85));
+            } else {
+              this.staticGroup.push(this.scene.add.rectangle(px + 7.5, py, 2.5, 16, 0x5c361c).setDepth(0.9));
+              this.staticGroup.push(this.scene.add.rectangle(px + 6.3, py, 0.8, 16, 0x2a170c, 0.7).setDepth(0.92));
+              this.staticGroup.push(this.scene.add.rectangle(px + 8.7, py, 0.8, 16, 0x2a170c, 0.7).setDepth(0.92));
+            }
           }
           const southT = tileAt(x, y + 1);
           if (isInteriorFloor(southT) && southT !== tile) {
@@ -577,23 +603,20 @@ export class MapRenderer {
             this.staticGroup.push(this.scene.add.rectangle(px, py + 8.7, 16, 0.8, 0x2a170c, 0.7).setDepth(0.92));
           }
 
-          // Subtle wooden doorway archway threshold strip when floor spans through an interior wall gap!
-          if (tileAt(x, y - 1) === "wall" && tileAt(x, y + 1) === "wall") {
-            this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x000000, 0.08).setDepth(0.8));
-          }
-
           // Crisp recessed wooden doorframe trim on south indoor exit doorway opening!
           if (map.isIndoor && y === map.height - 1) {
             if (tileAt(x - 1, y) === "wall") {
-              this.staticGroup.push(this.scene.add.rectangle(px - 7, py, 3, 16, 0x6b4024).setDepth(3));
+              this.staticGroup.push(this.scene.add.rectangle(px - 7, py, 3, 16, 0x593b27).setDepth(3));
+              this.staticGroup.push(this.scene.add.rectangle(px - 8.5, py, 1.5, 16, 0x0d0907).setDepth(3.1));
             }
             if (tileAt(x + 1, y) === "wall") {
-              this.staticGroup.push(this.scene.add.rectangle(px + 7, py, 3, 16, 0x6b4024).setDepth(3));
+              this.staticGroup.push(this.scene.add.rectangle(px + 7, py, 3, 16, 0x593b27).setDepth(3));
+              this.staticGroup.push(this.scene.add.rectangle(px + 8.5, py, 1.5, 16, 0x0d0907).setDepth(3.1));
             }
             this.staticGroup.push(this.scene.add.rectangle(px, py + 7, 16, 2, 0xffd27a, 0.35).setDepth(2.5));
           }
         } else if (tile === "wall") {
-          const theme = map.interiorTheme ?? "wood";
+          const theme = themeAt(x, y);
           const nT = tileAt(x, y - 1);
           const sT = tileAt(x, y + 1);
           const wT = tileAt(x - 1, y);
@@ -615,17 +638,15 @@ export class MapRenderer {
           // 1. Exterior North Wall (rows 0..2)
           if (y <= 2 && x >= 1 && x <= map.width - 2) {
             if (y === 0) {
-              this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x1b110b).setDepth(2));
-              this.staticGroup.push(this.scene.add.rectangle(px, py + 5, 16, 6, 0x5c3720).setDepth(2.1));
+              // Sleek 6px Stardew cutaway top rim (matches thinWalls thickness!)
+              this.staticGroup.push(this.scene.add.rectangle(px, py + 5, 16, 6, 0x0d0907).setDepth(2));
+              this.staticGroup.push(this.scene.add.rectangle(px, py + 5, 16, 3.5, 0x3a2619).setDepth(2.1));
+              this.staticGroup.push(this.scene.add.rectangle(px, py + 4, 16, 1, 0x593b27).setDepth(2.15));
             } else {
               drawThemeWallFace(y === 1 ? 0 : 1, 1.5);
-              // Vertical pilaster beam where an interior partition connects flush into the north wall!
-              if (tileAt(x, 3) === "wall") {
-                this.staticGroup.push(this.scene.add.rectangle(px, py, 14, 16, 0x452817).setDepth(2.15));
-                this.staticGroup.push(this.scene.add.rectangle(px, py, 8, 16, 0x693e24).setDepth(2.2));
-              } else if (y === 2) {
-                this.staticGroup.push(this.scene.add.rectangle(px, py + 7, 16, 2, 0x3b2213).setDepth(1.8));
-                this.staticGroup.push(this.scene.add.rectangle(px, py + 9, 16, 3, 0x000000, 0.22).setDepth(1.7));
+              if (y === 2) {
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 7, 16, 2, 0x361e10).setDepth(1.8));
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 9, 16, 3, 0x000000, 0.2).setDepth(1.7));
               }
             }
           } else {
@@ -641,60 +662,128 @@ export class MapRenderer {
 
             if (!touchesOutside) {
               const depth = y * TILE_SIZE + 12;
-              // 2. Interior Horizontal Partition Wall Face (south-facing wall with room theme + baseboard!)
-              if (isInteriorFloor(sT) && nT === "wall" && (wT === "wall" || eT === "wall")) {
+              // 2. Interior Horizontal Partition Wall Face (south-facing wallpapered wall + baseboard!)
+              if (isInteriorFloor(sT) && nT === "wall") {
                 drawThemeWallFace(1, depth);
                 this.staticGroup.push(this.scene.add.rectangle(px, py + 7, 16, 2, 0x361e10).setDepth(depth + 0.3));
-                this.staticGroup.push(this.scene.add.rectangle(px, py + 10, 16, 4, 0x000000, 0.22).setDepth(1.4));
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 10, 16, 4, 0x000000, 0.2).setDepth(1.4));
+                // Clean 2px vertical edge cap where horizontal wall ends at an open doorway!
                 if (isInteriorFloor(wT)) {
-                  this.staticGroup.push(this.scene.add.rectangle(px - 7.5, py, 1.5, 16, 0x26150c).setDepth(depth + 0.35));
+                  this.staticGroup.push(this.scene.add.rectangle(px - 7, py, 2, 16, 0x0d0907).setDepth(depth + 0.35));
                 }
                 if (isInteriorFloor(eT)) {
-                  this.staticGroup.push(this.scene.add.rectangle(px + 7.5, py, 1.5, 16, 0x26150c).setDepth(depth + 0.35));
+                  this.staticGroup.push(this.scene.add.rectangle(px + 7, py, 2, 16, 0x0d0907).setDepth(depth + 0.35));
                 }
-              } else if (sT === "wall" && isInteriorFloor(tileAt(x, y + 2)) && (wT === "wall" || eT === "wall")) {
-                // 3. Top Cutaway Beam Crown of a 2-row Horizontal Interior Partition Wall!
-                this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x1b110b).setDepth(depth));
-                this.staticGroup.push(this.scene.add.rectangle(px, py + 3, 16, 8, 0x59341e).setDepth(depth + 0.1));
-                this.staticGroup.push(this.scene.add.rectangle(px, py + 1, 16, 2, 0x7a4a2c).setDepth(depth + 0.15));
-                this.staticGroup.push(this.scene.add.rectangle(px, py + 7.5, 16, 1.5, 0x241309).setDepth(depth + 0.2));
-              } else {
-                // 4. Vertical Interior Partition Wall (Stardew cutaway divider + architectural doorway end-cap!)
-                this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x1f130c).setDepth(depth));
-                this.staticGroup.push(this.scene.add.rectangle(px, py, 12, 16, 0x4e2e1b).setDepth(depth + 0.1));
-                this.staticGroup.push(this.scene.add.rectangle(px, py, 6, 16, 0x6f4428).setDepth(depth + 0.15));
-                if (isInteriorFloor(eT)) {
-                  this.staticGroup.push(this.scene.add.rectangle(px + 10, py, 4, 16, 0x000000, 0.14).setDepth(1.3));
+              } else if (sT === "wall" && isInteriorFloor(tileAt(x, y + 2))) {
+                // 3. Sleek 6px Stardew Cutaway Cap atop a horizontal partition wall (north floor continues cleanly behind it!)
+                if (isInteriorFloor(nT)) {
+                  drawFloorSprite(x, y, nT!, 0);
                 }
-                if (isInteriorFloor(sT)) {
-                  // Finished 3D wall end-cap above a doorway archway!
-                  drawThemeWallFace(1, depth + 0.2);
-                  this.staticGroup.push(this.scene.add.rectangle(px, py - 6.5, 16, 3, 0x2a180d).setDepth(depth + 0.25));
-                  this.staticGroup.push(this.scene.add.rectangle(px, py + 7, 16, 2, 0x361e10).setDepth(depth + 0.3));
-                  this.staticGroup.push(this.scene.add.rectangle(px, py + 10, 16, 4, 0x000000, 0.22).setDepth(1.4));
-                }
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 5, 16, 6, 0x0d0907).setDepth(depth));
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 5, 16, 3.5, 0x3a2619).setDepth(depth + 0.1));
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 4, 16, 1, 0x593b27).setDepth(depth + 0.15));
               }
             } else {
-              // 5. Clean Outer Cutaway Perimeter Wall (supports stepped/L-shaped wings seamlessly!)
-              this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x160f0b).setDepth(2));
-              if (isInteriorFloor(eT)) {
-                this.staticGroup.push(this.scene.add.rectangle(px + 6, py, 4, 16, 0x5c3720).setDepth(2.2));
-                this.staticGroup.push(this.scene.add.rectangle(px + 8, py, 1, 16, 0x2c180d).setDepth(2.3));
+              // 4. Sleek 6px Stardew Outer Cutaway Wall Frame (hugs room floor, north wall & interior partition ends!)
+              const isRoomSide = (nx: number, ny: number): boolean => {
+                const t = tileAt(nx, ny);
+                if (isInteriorFloor(t)) return true;
+                if (t !== "wall") return false;
+                if (ny >= 1 && ny <= 2 && nx >= 1 && nx <= map.width - 2) return true;
+                // Only match true interior horizontal partition walls (sandwiched between two room floors!)
+                const isPartitionCap =
+                  isInteriorFloor(tileAt(nx, ny - 1)) &&
+                  tileAt(nx, ny + 1) === "wall" &&
+                  isInteriorFloor(tileAt(nx, ny + 2));
+                const isPartitionFace =
+                  isInteriorFloor(tileAt(nx, ny + 1)) &&
+                  tileAt(nx, ny - 1) === "wall" &&
+                  isInteriorFloor(tileAt(nx, ny - 2));
+                return isPartitionCap || isPartitionFace;
+              };
+              const adjE = isRoomSide(x + 1, y);
+              const adjW = isRoomSide(x - 1, y);
+              const adjN = isInteriorFloor(nT);
+              const adjS = isInteriorFloor(sT);
+              const sideDepth = y * TILE_SIZE + 2;
+              const southRimDepth = y * TILE_SIZE + 6;
+
+              if (adjE) {
+                this.staticGroup.push(this.scene.add.rectangle(px + 5, py, 6, 16, 0x0d0907).setDepth(sideDepth));
+                this.staticGroup.push(this.scene.add.rectangle(px + 5, py, 3.5, 16, 0x3a2619).setDepth(sideDepth + 0.1));
+                this.staticGroup.push(this.scene.add.rectangle(px + 6.5, py, 1, 16, 0x593b27).setDepth(sideDepth + 0.15));
               }
-              if (isInteriorFloor(wT)) {
-                this.staticGroup.push(this.scene.add.rectangle(px - 6, py, 4, 16, 0x5c3720).setDepth(2.2));
-                this.staticGroup.push(this.scene.add.rectangle(px - 8, py, 1, 16, 0x2c180d).setDepth(2.3));
+              if (adjW) {
+                this.staticGroup.push(this.scene.add.rectangle(px - 5, py, 6, 16, 0x0d0907).setDepth(sideDepth));
+                this.staticGroup.push(this.scene.add.rectangle(px - 5, py, 3.5, 16, 0x3a2619).setDepth(sideDepth + 0.1));
+                this.staticGroup.push(this.scene.add.rectangle(px - 6.5, py, 1, 16, 0x593b27).setDepth(sideDepth + 0.15));
               }
-              if (isInteriorFloor(nT)) {
-                this.staticGroup.push(this.scene.add.rectangle(px, py - 6, 16, 4, 0x5c3720).setDepth(2.2));
-                this.staticGroup.push(this.scene.add.rectangle(px, py - 8, 16, 1, 0x2c180d).setDepth(2.3));
+              if (adjN) {
+                this.staticGroup.push(this.scene.add.rectangle(px, py - 5, 16, 6, 0x0d0907).setDepth(southRimDepth));
+                this.staticGroup.push(this.scene.add.rectangle(px, py - 5, 16, 3.5, 0x3a2619).setDepth(southRimDepth + 0.1));
+                this.staticGroup.push(this.scene.add.rectangle(px, py - 6.5, 16, 1, 0x593b27).setDepth(southRimDepth + 0.15));
               }
-              if (isInteriorFloor(sT)) {
-                this.staticGroup.push(this.scene.add.rectangle(px, py + 6, 16, 4, 0x5c3720).setDepth(2.2));
-                this.staticGroup.push(this.scene.add.rectangle(px, py + 8, 16, 1, 0x2c180d).setDepth(2.3));
+              if (adjS) {
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 5, 16, 6, 0x0d0907).setDepth(2.1));
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 5, 16, 3.5, 0x3a2619).setDepth(2.2));
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 6.5, 16, 1, 0x593b27).setDepth(2.25));
+              }
+              // Crisp 6x6 dark corner caps where outer vertical & horizontal rims join!
+              const seFloor = isInteriorFloor(tileAt(x + 1, y + 1)) || (y === 0 && x === 0);
+              const swFloor = isInteriorFloor(tileAt(x - 1, y + 1)) || (y === 0 && x === map.width - 1);
+              const neFloor = isInteriorFloor(tileAt(x + 1, y - 1));
+              const nwFloor = isInteriorFloor(tileAt(x - 1, y - 1));
+              if (seFloor && !adjE && !adjS) {
+                this.staticGroup.push(this.scene.add.rectangle(px + 5, py + 5, 6, 6, 0x0d0907).setDepth(2.1));
+                this.staticGroup.push(this.scene.add.rectangle(px + 5, py + 5, 3.5, 3.5, 0x3a2619).setDepth(2.2));
+              }
+              if (swFloor && !adjW && !adjS) {
+                this.staticGroup.push(this.scene.add.rectangle(px - 5, py + 5, 6, 6, 0x0d0907).setDepth(2.1));
+                this.staticGroup.push(this.scene.add.rectangle(px - 5, py + 5, 3.5, 3.5, 0x3a2619).setDepth(2.2));
+              }
+              if (neFloor && !adjE && !adjN) {
+                this.staticGroup.push(this.scene.add.rectangle(px + 5, py - 5, 6, 6, 0x0d0907).setDepth(southRimDepth));
+                this.staticGroup.push(this.scene.add.rectangle(px + 5, py - 5, 3.5, 3.5, 0x3a2619).setDepth(southRimDepth + 0.1));
+              }
+              if (nwFloor && !adjW && !adjN) {
+                this.staticGroup.push(this.scene.add.rectangle(px - 5, py - 5, 6, 6, 0x0d0907).setDepth(southRimDepth));
+                this.staticGroup.push(this.scene.add.rectangle(px - 5, py - 5, 3.5, 3.5, 0x3a2619).setDepth(southRimDepth + 0.1));
               }
             }
           }
+        }
+      }
+    }
+
+    // 1b. Sleek 6px Stardew-Style Thin Vertical Partition Walls (zero wasted floor tiles!)
+    if (map.isIndoor && map.thinWalls) {
+      for (const tw of map.thinWalls) {
+        const lx = tw.x * TILE_SIZE;
+        const connectsTop = tw.y === 1;
+        const connectsBottom = tileAt(tw.x, tw.y + tw.len) === "wall" || tileAt(tw.x - 1, tw.y + tw.len) === "wall";
+        const y0 = connectsTop ? tw.y * TILE_SIZE - 6 : tw.y * TILE_SIZE;
+        const y1 = connectsBottom ? (tw.y + tw.len) * TILE_SIZE + 5 : (tw.y + tw.len) * TILE_SIZE;
+        const totalH = y1 - y0;
+        const midY = (y0 + y1) * 0.5;
+        // Draw crisp 6px Stardew dark cutaway wall + subtle shadow cast onto right-side floor
+        const wallDepth = (tw.y + tw.len) * TILE_SIZE + 6;
+        this.staticGroup.push(this.scene.add.rectangle(lx, midY, 6, totalH, 0x0d0907).setDepth(wallDepth));
+        this.staticGroup.push(this.scene.add.rectangle(lx, midY, 3.5, totalH - 2, 0x3a2619).setDepth(wallDepth + 0.1));
+        this.staticGroup.push(this.scene.add.rectangle(lx - 0.5, midY, 1, totalH - 2, 0x593b27).setDepth(wallDepth + 0.15));
+        // Soft floor shadow along the right side of the partition (only over floor rows y>=3)
+        const shadY0 = Math.max(3 * TILE_SIZE, tw.y * TILE_SIZE);
+        const shadY1 = (tw.y + tw.len) * TILE_SIZE;
+        if (shadY1 > shadY0) {
+          this.staticGroup.push(
+            this.scene.add
+              .rectangle(lx + 4.5, (shadY0 + shadY1) * 0.5, 3, shadY1 - shadY0, 0x000000, 0.16)
+              .setDepth(1.25)
+          );
+        }
+        // Clean doorway jamb end-cap where an interior thin wall ends above an open doorway!
+        if (!connectsBottom) {
+          this.staticGroup.push(this.scene.add.rectangle(lx, y1 + 1.5, 6, 3, 0x26170e).setDepth(wallDepth + 0.2));
+          this.staticGroup.push(this.scene.add.rectangle(lx, y1 + 4, 6, 3, 0x000000, 0.18).setDepth(1.25));
         }
       }
     }

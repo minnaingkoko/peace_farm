@@ -1638,12 +1638,12 @@ export class FarmRoom extends Room {
     this.state.droppedItems.clear();
     spawnDailyForageables(this.state, false);
 
-    // 7. Reset players into farmhouse bedroom wing at 06:00 with restored energy
+    // 7. Reset players into farmhouse east bedroom wing at 06:00 with restored energy
     let idx = 0;
     this.state.players.forEach((p) => {
       p.zone = "farmhouse";
-      p.x = (3 + (idx % 3)) * TILE_SIZE + 8;
-      p.y = (6 + Math.floor(idx / 3)) * TILE_SIZE + 8;
+      p.x = (14 + (idx % 2)) * TILE_SIZE + 8;
+      p.y = (6 + Math.floor(idx / 2)) * TILE_SIZE + 8;
       p.facing = "down";
       p.anim = "idle";
       p.inBed = false;

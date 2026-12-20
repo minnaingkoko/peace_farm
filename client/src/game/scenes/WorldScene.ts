@@ -12,6 +12,7 @@ import {
   MAPS,
   PLAYER_SPEED,
   PLAYER_SPRINT_SPEED,
+  thinWallBlocksBox,
   TILE_SIZE,
   tileKey,
   type Appearance,
@@ -1254,6 +1255,7 @@ export class WorldScene extends Phaser.Scene {
 
   private collidesAt(px: number, py: number): boolean {
     const r = 4.5;
+    if (thinWallBlocksBox(this.currentZone, px - r, px + r, py - 2, py + 4)) return true;
     const pts = [
       [px - r, py - 2],
       [px + r, py - 2],

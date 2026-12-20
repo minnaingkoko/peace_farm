@@ -936,7 +936,7 @@ export class HudManager {
 
     const entries: Array<{ zone: ZoneId; title: string; where: string; desc: string; icon: UiSpriteKind }> = [
       { zone: "farm", title: "Meadowbrook Farm", where: "Home Valley", desc: "Crop fields, Coop/Barn pasture, Shipping Bin, Mailbox, Farm Bell & Pondside Beehive.", icon: "carrot" },
-      { zone: "farmhouse", title: "Farmhouse Interior", where: "Farm North", desc: "3-room home: West Bedroom (4 beds), Central Hearth & Starter Chest, East Kitchen.", icon: "chest" },
+      { zone: "farmhouse", title: "Farmhouse Interior", where: "Farm North", desc: "Spacious Kitchen, Hearth & Starter Chest + partitioned East Co-op Bedroom Wing (4 beds).", icon: "chest" },
       { zone: "town", title: "Blossom Town", where: "East of Farm", desc: "Multi-level Fountain Square, river stone bridge & 4 enterable shops and cottages.", icon: "apple" },
       { zone: "bob_shop", title: "Bob's General Store", where: "Town Upper Terrace", desc: "Farmer Bob's Seed & Supply Shop + connected East Family Parlor (playable Piano).", icon: "seed" },
       { zone: "jack_forge", title: "Jack's Forge & Ranch", where: "West Blossom Town", desc: "Blacksmith Jack's Tool Upgrades & Farm Animals + Carpenter Study & Bedroom.", icon: "pickaxe" },
