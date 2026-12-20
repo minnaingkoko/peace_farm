@@ -1417,7 +1417,19 @@ export class FarmRoom extends Room {
         return;
       }
       if (spot.message) {
-        this.sendToast(client, spot.message, "info");
+        client.send("inspect_note", {
+          title: spot.label,
+          text: spot.message,
+          icon: spot.id.includes("book") || spot.id.includes("almanac") || spot.id.includes("desk") || spot.id.includes("study") || spot.id.includes("recipe")
+            ? "chest"
+            : spot.id.includes("stove") || spot.id.includes("oven") || spot.id.includes("fridge") || spot.id.includes("cider")
+            ? "apple"
+            : spot.id.includes("furnace") || spot.id.includes("grindstone")
+            ? "pickaxe"
+            : spot.id.includes("barrel") || spot.id.includes("fish")
+            ? "fish"
+            : "sign",
+        });
         return;
       }
     }
@@ -1427,7 +1439,11 @@ export class FarmRoom extends Room {
       (pr) => pr.kind === "sign" && pr.label && Math.hypot(pr.tx - ptx, pr.ty - pty) <= 2.4 && Math.hypot(pr.tx - tx, pr.ty - ty) <= 2.0
     );
     if (sign?.label) {
-      this.sendToast(client, sign.label, "info");
+      client.send("inspect_note", {
+        title: "Wooden Signpost",
+        text: sign.label,
+        icon: "sign",
+      });
       return;
     }
 
@@ -1622,12 +1638,12 @@ export class FarmRoom extends Room {
     this.state.droppedItems.clear();
     spawnDailyForageables(this.state, false);
 
-    // 7. Reset players into farmhouse at 06:00 with restored energy
+    // 7. Reset players into farmhouse bedroom wing at 06:00 with restored energy
     let idx = 0;
     this.state.players.forEach((p) => {
       p.zone = "farmhouse";
-      p.x = (6 + (idx % 4)) * TILE_SIZE + 8;
-      p.y = 9 * TILE_SIZE + 8;
+      p.x = (3 + (idx % 3)) * TILE_SIZE + 8;
+      p.y = (6 + Math.floor(idx / 3)) * TILE_SIZE + 8;
       p.facing = "down";
       p.anim = "idle";
       p.inBed = false;

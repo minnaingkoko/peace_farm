@@ -76,6 +76,7 @@ export class NetworkManager {
   public onOpenShop?: (info: { npcId: string; role: string; name: string; greeting: string }) => void;
   public onShippingBinState?: (payload: ShippingBinPayload) => void;
   public onOpenMailbox?: (payload: MailboxPayload) => void;
+  public onInspectNote?: (note: { title: string; text: string; icon?: string }) => void;
   public onFishOffer?: (offer: FishingBiteOffer) => void;
   public onDaySummary?: (summary: DaySummaryPayload) => void;
   public onDayStarted?: (info: { day: number; season: string; year: number; weather: string }) => void;
@@ -176,6 +177,7 @@ export class NetworkManager {
     );
     room.onMessage("shipping_bin_state", (payload: ShippingBinPayload) => this.onShippingBinState?.(payload));
     room.onMessage("open_mailbox", (payload: MailboxPayload) => this.onOpenMailbox?.(payload));
+    room.onMessage("inspect_note", (note: { title: string; text: string; icon?: string }) => this.onInspectNote?.(note));
     room.onMessage("fish_offer", (offer: FishingBiteOffer) => this.onFishOffer?.(offer));
     room.onMessage("day_summary", (summary: DaySummaryPayload) => this.onDaySummary?.(summary));
     room.onMessage("day_started", (info: any) => this.onDayStarted?.(info));

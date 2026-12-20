@@ -13,9 +13,13 @@ export type BaseTile =
   | "deck"
   | "wood_floor"
   | "wood_floor_dark"
+  | "wood_parquet"
+  | "wood_diag"
   | "stone_floor"
+  | "stone_tile"
   | "tile_checker"
   | "tile_red"
+  | "void"
   | "wall"
   | "cliff"
   | "hill_wall"
@@ -128,6 +132,8 @@ export interface StaticPropPlacement {
     | "counter"
     | "desk"
     | "wardrobe"
+    | "nightstand"
+    | "cabinet"
     | "stove"
     | "sink"
     | "fridge"
@@ -135,6 +141,7 @@ export interface StaticPropPlacement {
     | "clock_tall"
     | "clock_wall"
     | "lamp"
+    | "table_lamp"
     | "painting"
     | "piano"
     | "guitar"
@@ -149,7 +156,9 @@ export interface StaticPropPlacement {
     | "stool"
     | "indoor_bench"
     | "indoor_sign"
-    | "table_item";
+    | "table_item"
+    | "rug_round"
+    | "rug_oval";
   tx: number;
   ty: number;
   variant?: number;

@@ -95,7 +95,7 @@ export class WorldScene extends Phaser.Scene {
   private lastActionTime = 0;
 
   private cursorGraphics!: Phaser.GameObjects.Graphics;
-  private promptText!: Phaser.GameObjects.Text;
+  private lastPromptKey = "";
   private keys!: {
     w: Phaser.Input.Keyboard.Key;
     a: Phaser.Input.Keyboard.Key;
@@ -112,6 +112,7 @@ export class WorldScene extends Phaser.Scene {
 
   public isModalOpen = false;
   public onHudRefresh?: () => void;
+  public onContextPrompt?: (prompt: { key: string; label: string } | null) => void;
   public onDaySummaryUi?: (payload: any) => void;
   public onDayStartedUi?: () => void;
 
@@ -123,11 +124,13 @@ export class WorldScene extends Phaser.Scene {
     net: NetworkManager;
     hudRoot: HTMLElement;
     onHudRefresh?: () => void;
+    onContextPrompt?: (prompt: { key: string; label: string } | null) => void;
     onDaySummaryUi?: (payload: any) => void;
     onDayStartedUi?: () => void;
   }): void {
     this.net = data.net;
     this.onHudRefresh = data.onHudRefresh;
+    this.onContextPrompt = data.onContextPrompt;
     this.onDaySummaryUi = data.onDaySummaryUi;
     this.onDayStartedUi = data.onDayStartedUi;
     this.fishing = new FishingController(
@@ -160,18 +163,6 @@ export class WorldScene extends Phaser.Scene {
     this.juice = new JuiceEffects(this);
 
     this.cursorGraphics = this.add.graphics().setDepth(15000);
-    this.promptText = this.add
-      .text(0, 0, "", {
-        fontFamily: "PixelFont, monospace",
-        fontSize: "7px",
-        color: "#fff8d6",
-        backgroundColor: "#241911d9",
-        padding: { x: 3, y: 2 },
-      })
-      .setOrigin(0.5, 1)
-      .setResolution(2)
-      .setDepth(19000)
-      .setVisible(false);
 
     this.setupInput();
     this.bindNetworkState();
@@ -686,6 +677,7 @@ export class WorldScene extends Phaser.Scene {
 
   private rebuildZoneView(): void {
     const map = MAPS[this.currentZone];
+    this.cameras.main.setBackgroundColor(map.isIndoor ? "#140f0c" : "#19261d");
     this.mapRenderer.renderZone(this.currentZone, this.currentSeason);
     this.refreshMailboxBadge();
     this.applyCameraBounds();
@@ -1285,10 +1277,17 @@ export class WorldScene extends Phaser.Scene {
     return false;
   }
 
+  private emitContextPrompt(prompt: { key: string; label: string } | null): void {
+    const k = prompt ? `${prompt.key}:${prompt.label}` : "";
+    if (k === this.lastPromptKey) return;
+    this.lastPromptKey = k;
+    this.onContextPrompt?.(prompt);
+  }
+
   private updateCursorAndPrompts(): void {
     this.cursorGraphics.clear();
     if (this.isModalOpen || this.fishing.phase !== "idle") {
-      this.promptText.setVisible(false);
+      this.emitContextPrompt(null);
       if (this.game.canvas) this.game.canvas.style.cursor = "default";
       return;
     }
@@ -1302,19 +1301,45 @@ export class WorldScene extends Phaser.Scene {
     const inRange = Math.hypot(tx - ptx, ty - pty) <= 2.6;
     const map = MAPS[this.currentZone];
 
-    // Show subtle pointer cursor when hovering a nearby villager, door, or interactive fixture!
-    const hoveringNpc = map.npcs.some(
+    // Show subtle pointer cursor & warm golden hover frame when hovering a nearby villager, door, or interactive fixture!
+    const hoveredNpc = map.npcs.find(
       (n) => Math.hypot(n.tx - tx, n.ty - ty) <= 1.65 && Math.hypot(n.tx - ptx, n.ty - pty) <= 3.2
     );
-    const hoveringDoor = !!this.findClickedDoor(tx, ty);
-    const hoveringSpot = map.interactSpots.some(
+    const hoveredDoor = this.findClickedDoor(tx, ty);
+    const hoveredSpot = map.interactSpots.find(
       (s) =>
         s.kind !== "npc" &&
         Math.hypot(s.tx - tx, s.ty - ty) <= 1.4 &&
         Math.hypot(s.tx - ptx, s.ty - pty) <= s.radiusTiles + 0.3
     );
+    const hoveringNpc = !!hoveredNpc;
+    const hoveringDoor = !!hoveredDoor;
+    const hoveringSpot = !!hoveredSpot;
     if (this.game.canvas) {
       this.game.canvas.style.cursor = hoveringNpc || hoveringDoor || hoveringSpot ? "pointer" : "default";
+    }
+
+    // Subtle crisp golden hover indicator on hovered interactive doors & indoor props!
+    if (hoveredDoor) {
+      this.cursorGraphics.lineStyle(1, 0xffe484, 0.9);
+      this.cursorGraphics.fillStyle(0xffe484, 0.14);
+      this.cursorGraphics.fillRect(
+        hoveredDoor.rect.x * TILE_SIZE,
+        hoveredDoor.rect.y * TILE_SIZE,
+        hoveredDoor.rect.w * TILE_SIZE,
+        hoveredDoor.rect.h * TILE_SIZE
+      );
+      this.cursorGraphics.strokeRect(
+        hoveredDoor.rect.x * TILE_SIZE + 0.5,
+        hoveredDoor.rect.y * TILE_SIZE + 0.5,
+        hoveredDoor.rect.w * TILE_SIZE - 1,
+        hoveredDoor.rect.h * TILE_SIZE - 1
+      );
+    } else if (hoveredSpot) {
+      this.cursorGraphics.lineStyle(1, 0xffe484, 0.85);
+      this.cursorGraphics.fillStyle(0xffe484, 0.12);
+      this.cursorGraphics.fillRect(hoveredSpot.tx * TILE_SIZE, hoveredSpot.ty * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+      this.cursorGraphics.strokeRect(hoveredSpot.tx * TILE_SIZE + 0.5, hoveredSpot.ty * TILE_SIZE + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
     }
 
     if (inRange && !hoveringNpc && !hoveringDoor && !hoveringSpot) {
@@ -1386,10 +1411,8 @@ export class WorldScene extends Phaser.Scene {
       }
     }
 
-    // Nearby context interact prompt (doors, interior fixtures, farm props & signs — skip NPCs so nothing ever overlaps their nameplate!)
+    // Clean HUD context prompt (anchored neatly above the hotbar — zero overlap with player/NPC nameplates!)
     let nearestLabel = "";
-    let nearestX = 0;
-    let nearestY = 0;
     let bestD = 999;
 
     for (const w of map.warps) {
@@ -1400,55 +1423,40 @@ export class WorldScene extends Phaser.Scene {
       const maxPromptDist = map.isIndoor ? 1.45 : 1.85;
       if (d <= maxPromptDist && d < bestD) {
         bestD = d;
-        nearestLabel = `[F] ${w.doorLabel}`;
-        nearestX = (dcx + 0.5) * TILE_SIZE;
-        nearestY = map.isIndoor
-          ? (w.rect.y + 1.85) * TILE_SIZE
-          : (w.rect.y - 0.9) * TILE_SIZE;
+        nearestLabel = w.doorLabel;
       }
     }
 
     for (const spot of map.interactSpots) {
-      if (spot.kind === "npc") continue;
       const d = Math.hypot(ptx - spot.tx, pty - spot.ty);
       if (d <= spot.radiusTiles && d < bestD) {
         bestD = d;
-        nearestLabel = `[F] ${spot.label}`;
-        nearestX = spot.tx * TILE_SIZE + 8;
-        nearestY = spot.ty * TILE_SIZE - 8;
+        nearestLabel = spot.label;
       }
     }
 
-    // Readable wooden direction signs!
+    // Readable wooden direction & shop signs
     for (const p of map.props) {
       if (p.kind === "sign" && p.label) {
         const d = Math.hypot(ptx - p.tx, pty - p.ty);
         if (d <= 2.1 && d < bestD) {
           bestD = d;
-          nearestLabel = "[F] Read Sign";
-          nearestX = p.tx * TILE_SIZE + 8;
-          nearestY = p.ty * TILE_SIZE + 24;
+          nearestLabel = "Read Sign";
         }
       }
     }
 
-    // Check nearby placed chest
+    // Nearby placed chest
     this.worldObjs.forEach((o) => {
       if (o.kind === "chest") {
         const d = Math.hypot(ptx - o.tx, pty - o.ty);
         if (d <= 2.2 && d < bestD) {
           bestD = d;
-          nearestLabel = "[F] Chest";
-          nearestX = o.tx * TILE_SIZE + 8;
-          nearestY = o.ty * TILE_SIZE - 10;
+          nearestLabel = "Open Chest";
         }
       }
     });
 
-    if (nearestLabel) {
-      this.promptText.setText(nearestLabel.replace(/ /g, "  ")).setPosition(nearestX, nearestY).setVisible(true);
-    } else {
-      this.promptText.setVisible(false);
-    }
+    this.emitContextPrompt(nearestLabel ? { key: "F", label: nearestLabel } : null);
   }
 }

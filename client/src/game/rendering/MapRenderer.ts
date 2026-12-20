@@ -57,6 +57,19 @@ function isWaterLike(t: BaseTile | undefined): boolean {
   return t === "water" || t === "bridge_wood" || t === "bridge_stone" || t === "deck";
 }
 
+function isInteriorFloor(t: BaseTile | undefined): boolean {
+  return (
+    t === "wood_floor" ||
+    t === "wood_floor_dark" ||
+    t === "wood_parquet" ||
+    t === "wood_diag" ||
+    t === "stone_floor" ||
+    t === "stone_tile" ||
+    t === "tile_checker" ||
+    t === "tile_red"
+  );
+}
+
 interface DoorOverlay {
   container: Phaser.GameObjects.Container;
   leaf: Phaser.GameObjects.Sprite;
@@ -76,6 +89,7 @@ export class MapRenderer {
   private staticGroup: Phaser.GameObjects.GameObject[] = [];
   private farmlandSprites = new Map<string, { dry: Phaser.GameObjects.Image; wet: Phaser.GameObjects.Image }>();
   private interiorWindows: Phaser.GameObjects.Image[] = [];
+  private windowSunPatches: Phaser.GameObjects.Rectangle[] = [];
   private doorOverlays = new Map<string, DoorOverlay>();
   private fireplaces: FireplaceRef[] = [];
   private mailboxBadge: Phaser.GameObjects.Container | null = null;
@@ -94,6 +108,7 @@ export class MapRenderer {
     }
     this.staticGroup = [];
     this.interiorWindows = [];
+    this.windowSunPatches = [];
     this.doorOverlays.forEach((d) => d.container.destroy());
     this.doorOverlays.clear();
     this.fireplaces = [];
@@ -159,14 +174,16 @@ export class MapRenderer {
 
   public updateInteriorWindows(minutesOfDay: number): void {
     if (this.interiorWindows.length === 0) return;
-    const frame =
-      minutesOfDay >= 20 * 60 || minutesOfDay < 6 * 60
-        ? "win_night"
-        : minutesOfDay >= 17 * 60 + 30
-        ? "win_dawn"
-        : "win_day";
+    const isNight = minutesOfDay >= 20 * 60 || minutesOfDay < 6 * 60;
+    const isDusk = minutesOfDay >= 17 * 60 + 30 && !isNight;
+    const frame = isNight ? "win_night" : isDusk ? "win_dawn" : "win_day";
     for (const w of this.interiorWindows) {
       if (w.frame.name !== frame) w.setFrame(frame);
+    }
+    const patchColor = isDusk ? 0xffb36b : 0xfff3c8;
+    const patchAlpha = isNight ? 0 : isDusk ? 0.1 : 0.13;
+    for (const p of this.windowSunPatches) {
+      p.setFillStyle(patchColor, patchAlpha);
     }
   }
 
@@ -531,21 +548,39 @@ export class MapRenderer {
             cf.setTint(winterTint);
           }
           this.staticGroup.push(gBg, cf);
-        } else if (
-          tile === "wood_floor" ||
-          tile === "wood_floor_dark" ||
-          tile === "stone_floor" ||
-          tile === "tile_checker" ||
-          tile === "tile_red"
-        ) {
-          // Wood_Floor_Tiles.png is 8 cols x 8 rows (2x2 pattern blocks per floor material!)
-          let fFrame = (y % 2) * 8 + 2 + (x % 2); // warm honey planks
+        } else if (tile === "void") {
+          // Empty cutaway exterior void for authentic stepped / L-shaped Stardew room silhouettes!
+        } else if (isInteriorFloor(tile)) {
+          // Wood_Floor_Tiles.png is 8 cols x 8 rows (2x2 pattern blocks per material!)
+          let fFrame = (y % 2) * 8 + 2 + (x % 2); // wood_floor: warm honey horizontal planks
           if (tile === "wood_floor_dark") fFrame = (2 + (y % 2)) * 8 + (x % 2);
+          else if (tile === "wood_parquet") fFrame = (y % 2) * 8 + 4 + (x % 2);
+          else if (tile === "wood_diag") fFrame = (y % 2) * 8 + 6 + (x % 2);
           else if (tile === "stone_floor") fFrame = (4 + (y % 2)) * 8 + 4 + (x % 2);
-          else if (tile === "tile_checker") fFrame = (6 + (y % 2)) * 8 + 6 + (x % 2);
+          else if (tile === "stone_tile") fFrame = (4 + (y % 2)) * 8 + (x % 2);
+          else if (tile === "tile_checker") fFrame = (4 + (y % 2)) * 8 + 6 + (x % 2);
           else if (tile === "tile_red") fFrame = (4 + (y % 2)) * 8 + 2 + (x % 2);
           const img = this.scene.add.image(px, py, "wood_floor", fFrame).setDepth(0);
           this.staticGroup.push(img);
+
+          // Automatic crisp timber threshold moldings wherever two DIFFERENT floor materials meet!
+          const eastT = tileAt(x + 1, y);
+          if (isInteriorFloor(eastT) && eastT !== tile) {
+            this.staticGroup.push(this.scene.add.rectangle(px + 7.5, py, 2.5, 16, 0x5c361c).setDepth(0.9));
+            this.staticGroup.push(this.scene.add.rectangle(px + 6.3, py, 0.8, 16, 0x2a170c, 0.7).setDepth(0.92));
+            this.staticGroup.push(this.scene.add.rectangle(px + 8.7, py, 0.8, 16, 0x2a170c, 0.7).setDepth(0.92));
+          }
+          const southT = tileAt(x, y + 1);
+          if (isInteriorFloor(southT) && southT !== tile) {
+            this.staticGroup.push(this.scene.add.rectangle(px, py + 7.5, 16, 2.5, 0x5c361c).setDepth(0.9));
+            this.staticGroup.push(this.scene.add.rectangle(px, py + 6.3, 16, 0.8, 0x2a170c, 0.7).setDepth(0.92));
+            this.staticGroup.push(this.scene.add.rectangle(px, py + 8.7, 16, 0.8, 0x2a170c, 0.7).setDepth(0.92));
+          }
+
+          // Subtle wooden doorway archway threshold strip when floor spans through an interior wall gap!
+          if (tileAt(x, y - 1) === "wall" && tileAt(x, y + 1) === "wall") {
+            this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x000000, 0.08).setDepth(0.8));
+          }
 
           // Crisp recessed wooden doorframe trim on south indoor exit doorway opening!
           if (map.isIndoor && y === map.height - 1) {
@@ -559,57 +594,105 @@ export class MapRenderer {
           }
         } else if (tile === "wall") {
           const theme = map.interiorTheme ?? "wood";
-          // Cozy themed interior north wall (rows 0..2)
+          const nT = tileAt(x, y - 1);
+          const sT = tileAt(x, y + 1);
+          const wT = tileAt(x - 1, y);
+          const eT = tileAt(x + 1, y);
+          const drawThemeWallFace = (rowIdx: 0 | 1, depth: number) => {
+            if (theme === "stone") {
+              this.staticGroup.push(this.scene.add.image(px, py, "stone_wall_fill", rowIdx * 2 + (x % 2)).setDepth(depth));
+            } else if (theme === "brick") {
+              this.staticGroup.push(this.scene.add.image(px, py, "brick_wall_fill", rowIdx * 2 + (x % 2)).setDepth(depth));
+            } else if (theme === "plaster") {
+              const iwCol = x % 5 === 0 ? 7 : 1;
+              const iwRow = rowIdx === 0 ? 3 : 4;
+              this.staticGroup.push(this.scene.add.image(px, py, "interior_walls", iwRow * 14 + iwCol).setDepth(depth));
+            } else {
+              this.staticGroup.push(this.scene.add.image(px, py, "wood_wall_fill", rowIdx * 4 + (x % 4)).setDepth(depth));
+            }
+          };
+
+          // 1. Exterior North Wall (rows 0..2)
           if (y <= 2 && x >= 1 && x <= map.width - 2) {
             if (y === 0) {
-              this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x26170e).setDepth(2));
+              this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x1b110b).setDepth(2));
               this.staticGroup.push(this.scene.add.rectangle(px, py + 5, 16, 6, 0x5c3720).setDepth(2.1));
             } else {
-              if (theme === "stone") {
-                const sf = this.scene.add.image(px, py, "stone_wall_fill", (y - 1) * 2 + (x % 2)).setDepth(1.5);
-                this.staticGroup.push(sf);
-              } else if (theme === "brick") {
-                const bf = this.scene.add.image(px, py, "brick_wall_fill", (y - 1) * 2 + (x % 2)).setDepth(1.5);
-                this.staticGroup.push(bf);
-              } else if (theme === "plaster") {
-                // Warm cream plaster with decorative timber framing posts every 5 tiles!
-                const iwCol = x % 5 === 0 ? 7 : 1;
-                const iwRow = y === 1 ? 3 : 4;
-                const pf = this.scene.add.image(px, py, "interior_walls", iwRow * 14 + iwCol).setDepth(1.5);
-                this.staticGroup.push(pf);
-              } else {
-                const wf = this.scene.add.image(px, py, "wood_wall_fill", (y - 1) * 4 + (x % 4)).setDepth(1.5);
-                this.staticGroup.push(wf);
-              }
-              if (y === 2) {
+              drawThemeWallFace(y === 1 ? 0 : 1, 1.5);
+              // Vertical pilaster beam where an interior partition connects flush into the north wall!
+              if (tileAt(x, 3) === "wall") {
+                this.staticGroup.push(this.scene.add.rectangle(px, py, 14, 16, 0x452817).setDepth(2.15));
+                this.staticGroup.push(this.scene.add.rectangle(px, py, 8, 16, 0x693e24).setDepth(2.2));
+              } else if (y === 2) {
                 this.staticGroup.push(this.scene.add.rectangle(px, py + 7, 16, 2, 0x3b2213).setDepth(1.8));
                 this.staticGroup.push(this.scene.add.rectangle(px, py + 9, 16, 3, 0x000000, 0.22).setDepth(1.7));
               }
             }
-          } else if (y > 2 && y < map.height - 1 && x > 0 && x < map.width - 1) {
-            // Interior architectural room divider wall (e.g. Bob's General Store <-> Living Quarters!)
-            const depth = y * TILE_SIZE + 12;
-            this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x4b2c1a).setDepth(depth));
-            this.staticGroup.push(this.scene.add.rectangle(px, py, 10, 16, 0x6d4226).setDepth(depth + 0.1));
-            this.staticGroup.push(this.scene.add.rectangle(px - 7.5, py, 1.5, 16, 0x26150c).setDepth(depth + 0.2));
-            this.staticGroup.push(this.scene.add.rectangle(px + 7.5, py, 1.5, 16, 0x26150c).setDepth(depth + 0.2));
-            if (tileAt(x, y + 1) !== "wall") {
-              // Warm timber archway end-cap & subtle floor shadow!
-              this.staticGroup.push(this.scene.add.rectangle(px, py + 7, 16, 3, 0x361e10).setDepth(depth + 0.3));
-              this.staticGroup.push(this.scene.add.rectangle(px, py + 10, 16, 4, 0x000000, 0.2).setDepth(1.4));
-            }
           } else {
-            // Clean dark cutaway border for left/right/bottom room edges with crisp inner wood trim!
-            this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x1b120c).setDepth(2));
-            if (x === 0 && y > 0 && y < map.height - 1) {
-              this.staticGroup.push(this.scene.add.rectangle(px + 6, py, 4, 16, 0x5c3720).setDepth(2.2));
-              this.staticGroup.push(this.scene.add.rectangle(px + 8, py, 1, 16, 0x2c180d).setDepth(2.3));
-            } else if (x === map.width - 1 && y > 0 && y < map.height - 1) {
-              this.staticGroup.push(this.scene.add.rectangle(px - 6, py, 4, 16, 0x5c3720).setDepth(2.2));
-              this.staticGroup.push(this.scene.add.rectangle(px - 8, py, 1, 16, 0x2c180d).setDepth(2.3));
-            } else if (y === map.height - 1 && x > 0 && x < map.width - 1) {
-              this.staticGroup.push(this.scene.add.rectangle(px, py - 6, 16, 4, 0x5c3720).setDepth(2.2));
-              this.staticGroup.push(this.scene.add.rectangle(px, py - 8, 16, 1, 0x2c180d).setDepth(2.3));
+            const touchesOutside =
+              x === 0 ||
+              x === map.width - 1 ||
+              y === 0 ||
+              y === map.height - 1 ||
+              nT === "void" ||
+              sT === "void" ||
+              wT === "void" ||
+              eT === "void";
+
+            if (!touchesOutside) {
+              const depth = y * TILE_SIZE + 12;
+              // 2. Interior Horizontal Partition Wall Face (south-facing wall with room theme + baseboard!)
+              if (isInteriorFloor(sT) && nT === "wall" && (wT === "wall" || eT === "wall")) {
+                drawThemeWallFace(1, depth);
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 7, 16, 2, 0x361e10).setDepth(depth + 0.3));
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 10, 16, 4, 0x000000, 0.22).setDepth(1.4));
+                if (isInteriorFloor(wT)) {
+                  this.staticGroup.push(this.scene.add.rectangle(px - 7.5, py, 1.5, 16, 0x26150c).setDepth(depth + 0.35));
+                }
+                if (isInteriorFloor(eT)) {
+                  this.staticGroup.push(this.scene.add.rectangle(px + 7.5, py, 1.5, 16, 0x26150c).setDepth(depth + 0.35));
+                }
+              } else if (sT === "wall" && isInteriorFloor(tileAt(x, y + 2)) && (wT === "wall" || eT === "wall")) {
+                // 3. Top Cutaway Beam Crown of a 2-row Horizontal Interior Partition Wall!
+                this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x1b110b).setDepth(depth));
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 3, 16, 8, 0x59341e).setDepth(depth + 0.1));
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 1, 16, 2, 0x7a4a2c).setDepth(depth + 0.15));
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 7.5, 16, 1.5, 0x241309).setDepth(depth + 0.2));
+              } else {
+                // 4. Vertical Interior Partition Wall (Stardew cutaway divider + architectural doorway end-cap!)
+                this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x1f130c).setDepth(depth));
+                this.staticGroup.push(this.scene.add.rectangle(px, py, 12, 16, 0x4e2e1b).setDepth(depth + 0.1));
+                this.staticGroup.push(this.scene.add.rectangle(px, py, 6, 16, 0x6f4428).setDepth(depth + 0.15));
+                if (isInteriorFloor(eT)) {
+                  this.staticGroup.push(this.scene.add.rectangle(px + 10, py, 4, 16, 0x000000, 0.14).setDepth(1.3));
+                }
+                if (isInteriorFloor(sT)) {
+                  // Finished 3D wall end-cap above a doorway archway!
+                  drawThemeWallFace(1, depth + 0.2);
+                  this.staticGroup.push(this.scene.add.rectangle(px, py - 6.5, 16, 3, 0x2a180d).setDepth(depth + 0.25));
+                  this.staticGroup.push(this.scene.add.rectangle(px, py + 7, 16, 2, 0x361e10).setDepth(depth + 0.3));
+                  this.staticGroup.push(this.scene.add.rectangle(px, py + 10, 16, 4, 0x000000, 0.22).setDepth(1.4));
+                }
+              }
+            } else {
+              // 5. Clean Outer Cutaway Perimeter Wall (supports stepped/L-shaped wings seamlessly!)
+              this.staticGroup.push(this.scene.add.rectangle(px, py, 16, 16, 0x160f0b).setDepth(2));
+              if (isInteriorFloor(eT)) {
+                this.staticGroup.push(this.scene.add.rectangle(px + 6, py, 4, 16, 0x5c3720).setDepth(2.2));
+                this.staticGroup.push(this.scene.add.rectangle(px + 8, py, 1, 16, 0x2c180d).setDepth(2.3));
+              }
+              if (isInteriorFloor(wT)) {
+                this.staticGroup.push(this.scene.add.rectangle(px - 6, py, 4, 16, 0x5c3720).setDepth(2.2));
+                this.staticGroup.push(this.scene.add.rectangle(px - 8, py, 1, 16, 0x2c180d).setDepth(2.3));
+              }
+              if (isInteriorFloor(nT)) {
+                this.staticGroup.push(this.scene.add.rectangle(px, py - 6, 16, 4, 0x5c3720).setDepth(2.2));
+                this.staticGroup.push(this.scene.add.rectangle(px, py - 8, 16, 1, 0x2c180d).setDepth(2.3));
+              }
+              if (isInteriorFloor(sT)) {
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 6, 16, 4, 0x5c3720).setDepth(2.2));
+                this.staticGroup.push(this.scene.add.rectangle(px, py + 8, 16, 1, 0x2c180d).setDepth(2.3));
+              }
             }
           }
         }
@@ -917,10 +1000,12 @@ export class MapRenderer {
           break;
         }
         case "window": {
+          // Crisp blue-sky window panes (no white washout orb!) + subtle floor daylight patch!
           const sp = this.scene.add.image(px, py + 6, "prop_windows", "win_day").setOrigin(0.5, 0.5).setDepth(2.5);
+          const sunPatch = this.scene.add.rectangle(px, py + 31, 16, 18, 0xfff3c8, 0.13).setDepth(0.75);
           this.interiorWindows.push(sp);
-          this.staticGroup.push(sp);
-          this.glowLights.push({ x: px, y: py + 8, radius: 42, color: 0xffe4a8 });
+          this.windowSunPatches.push(sunPatch);
+          this.staticGroup.push(sp, sunPatch);
           break;
         }
         case "bookshelf": {
@@ -930,8 +1015,23 @@ export class MapRenderer {
           break;
         }
         case "rug": {
+          // Native 1.0x crisp 48x48 (3x3 tile) rug centered cleanly at (p.tx, p.ty)!
           const band = Math.max(0, Math.min(7, p.variant ?? 7));
-          const sp = this.scene.add.image(px + 24, py + 16, "prop_carpets", `rug_${band}`).setOrigin(0.5, 0.5).setScale(1.45).setDepth(1);
+          const sp = this.scene.add.image(px, py - 6, "prop_carpets", `rug_${band}`).setOrigin(0.5, 0.5).setDepth(1);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "rug_round": {
+          // Native 1.0x crisp 32x32 (2x2 tile) ornate round medallion rug!
+          const band = Math.max(0, Math.min(7, p.variant ?? 7));
+          const sp = this.scene.add.image(px + 8, py + 2, "prop_carpets", `rug_round_${band}`).setOrigin(0.5, 0.5).setDepth(1);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "rug_oval": {
+          // Native 1.0x crisp 32x24 woven oval accent rug!
+          const band = Math.max(0, Math.min(7, p.variant ?? 4));
+          const sp = this.scene.add.image(px, py - 6, "prop_carpets", `rug_oval_${band}`).setOrigin(0.5, 0.5).setDepth(1);
           this.staticGroup.push(sp);
           break;
         }
@@ -976,6 +1076,18 @@ export class MapRenderer {
           this.staticGroup.push(sp);
           break;
         }
+        case "nightstand": {
+          const v = (p.variant ?? 0) % 3;
+          const sp = this.scene.add.image(px, py - 1, "prop_furniture_other", `nightstand_${v}`).setOrigin(0.5, 0.85).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
+        case "cabinet": {
+          const v = (p.variant ?? 0) % 3;
+          const sp = this.scene.add.image(px, py + 2, "prop_furniture_other", `cabinet_${v}`).setOrigin(0.5, 0.9).setDepth(depth);
+          this.staticGroup.push(sp);
+          break;
+        }
         case "stove": {
           const v = (p.variant ?? 0) % 3;
           const sp = this.scene.add.image(px, py + 2, "prop_kitchen", `stove_${v}`).setOrigin(0.5, 0.9).setDepth(depth);
@@ -1014,11 +1126,21 @@ export class MapRenderer {
           const v = (p.variant ?? 0) % 4;
           const sp = this.scene.add.image(px, py + 2, "prop_standing_lamps", `lamp_${v}`).setOrigin(0.5, 0.9).setDepth(depth);
           this.staticGroup.push(sp);
-          this.glowLights.push({ x: px, y: py - 18, radius: 64, color: 0xffd27a });
+          this.glowLights.push({ x: px, y: py - 18, radius: 48, color: 0xffd27a });
+          break;
+        }
+        case "table_lamp": {
+          const v = (p.variant ?? 0) % 4;
+          const sp = this.scene.add.image(px, py - 10, "prop_standing_lamps", `table_lamp_${v}`).setOrigin(0.5, 0.88).setScale(0.75).setDepth(depth + 4);
+          this.staticGroup.push(sp);
+          this.glowLights.push({ x: px, y: py - 18, radius: 34, color: 0xffd27a });
           break;
         }
         case "painting": {
-          const sp = this.scene.add.image(px, py - 1, "prop_indoor_decor", "painting").setOrigin(0.5, 0.5).setDepth(2.6);
+          // Hang cleanly on either outer north wall (y=1) OR south-facing interior partition wall (y>=4)!
+          const paintDepth = p.ty <= 2 ? 2.6 : p.ty * TILE_SIZE + 13;
+          const paintY = p.ty <= 2 ? py - 1 : py - 4;
+          const sp = this.scene.add.image(px, paintY, "prop_indoor_decor", "painting").setOrigin(0.5, 0.5).setDepth(paintDepth);
           this.staticGroup.push(sp);
           break;
         }
@@ -1090,10 +1212,10 @@ export class MapRenderer {
         }
         case "table_item": {
           const v = (p.variant ?? 0) % 6;
-          const sp = this.scene.add.image(px, py - 11, "prop_placeable_deco", `item_${v}`).setOrigin(0.5, 0.5).setScale(0.78).setDepth(depth + 5);
+          const sp = this.scene.add.image(px, py - 10, "prop_placeable_deco", `item_${v}`).setOrigin(0.5, 0.5).setScale(0.76).setDepth(depth + 5);
           this.staticGroup.push(sp);
           if (v === 2) {
-            this.glowLights.push({ x: px, y: py - 13, radius: 34, color: 0xffcc66 });
+            this.glowLights.push({ x: px, y: py - 12, radius: 28, color: 0xffcc66 });
           }
           break;
         }

@@ -312,6 +312,8 @@ export class BootScene extends Phaser.Scene {
     // Interior furniture & architectural details (exact measured bounding boxes!)
     for (let band = 0; band < 8; band++) {
       addFrame("prop_carpets", `rug_${band}`, 0, band * 80, 48, 48);
+      addFrame("prop_carpets", `rug_round_${band}`, 0, band * 80 + 48, 32, 32);
+      addFrame("prop_carpets", `rug_oval_${band}`, 64, band * 80 + 52, 32, 24);
       addFrame("prop_carpets", `mat_${band}`, 192, band * 80 + 54, 32, 20);
     }
     addFrame("prop_carpets", "royal_rug", 0, 560, 48, 48);
@@ -351,6 +353,12 @@ export class BootScene extends Phaser.Scene {
     addFrame("prop_furniture_other", "wardrobe_0", 0, 80, 32, 32);
     addFrame("prop_furniture_other", "wardrobe_1", 64, 80, 32, 32);
     addFrame("prop_furniture_other", "wardrobe_2", 128, 80, 32, 32);
+    addFrame("prop_furniture_other", "nightstand_0", 0, 0, 16, 16);
+    addFrame("prop_furniture_other", "nightstand_1", 32, 0, 16, 16);
+    addFrame("prop_furniture_other", "nightstand_2", 64, 0, 16, 16);
+    addFrame("prop_furniture_other", "cabinet_0", 0, 48, 16, 32);
+    addFrame("prop_furniture_other", "cabinet_1", 32, 48, 16, 32);
+    addFrame("prop_furniture_other", "cabinet_2", 64, 48, 16, 32);
     addFrame("prop_furniture_other", "piano", 0, 319, 32, 33);
     addFrame("prop_furniture_other", "guitar", 33, 326, 14, 26);
 
@@ -369,6 +377,10 @@ export class BootScene extends Phaser.Scene {
     addFrame("prop_standing_lamps", "lamp_1", 32, 0, 16, 32);
     addFrame("prop_standing_lamps", "lamp_2", 64, 0, 16, 32);
     addFrame("prop_standing_lamps", "lamp_3", 96, 0, 16, 32);
+    addFrame("prop_standing_lamps", "table_lamp_0", 0, 198, 16, 26);
+    addFrame("prop_standing_lamps", "table_lamp_1", 32, 198, 16, 26);
+    addFrame("prop_standing_lamps", "table_lamp_2", 64, 198, 16, 26);
+    addFrame("prop_standing_lamps", "table_lamp_3", 96, 198, 16, 26);
 
     addFrame("prop_placeable_deco", "item_0", 80, 48, 16, 16);
     addFrame("prop_placeable_deco", "item_1", 112, 48, 16, 16);

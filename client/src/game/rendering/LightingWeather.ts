@@ -258,10 +258,10 @@ export class LightingWeather {
     let lightIntensity = 0;
 
     if (this.isIndoor) {
-      // Warm cozy interior light
+      // Subtle warm indoor ambiance (keeps crisp floor/furniture colors unwashed!)
       tintColor = 0x2b1d12;
-      tintAlpha = minutesOfDay >= 19 * 60 ? 0.18 : 0.05;
-      lightIntensity = 0.55;
+      tintAlpha = minutesOfDay >= 19 * 60 ? 0.16 : 0.03;
+      lightIntensity = minutesOfDay >= 18 * 60 ? 0.45 : 0.3;
     } else if (minutesOfDay < 7 * 60 + 30) {
       // Dawn 06:00 -> 07:30
       const t = 1 - Math.max(0, Math.min(1, (minutesOfDay - 360) / 90));

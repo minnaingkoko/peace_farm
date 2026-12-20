@@ -41,6 +41,7 @@ export function isStaticSolidTile(zone: ZoneId, tx: number, ty: number): boolean
   if (
     base === "water" ||
     base === "wall" ||
+    base === "void" ||
     base === "cliff" ||
     base === "hill_wall" ||
     base === "plaza_wall"
@@ -124,11 +125,14 @@ export function getSurfaceAt(zone: ZoneId, tx: number, ty: number): FootstepSurf
     case "hill_stairs":
     case "plaza_stairs":
     case "stone_floor":
+    case "stone_tile":
     case "tile_checker":
     case "tile_red":
       return "stone";
     case "wood_floor":
     case "wood_floor_dark":
+    case "wood_parquet":
+    case "wood_diag":
     case "bridge_wood":
     case "deck":
       return "wood";

@@ -29,6 +29,8 @@ type ActiveModal =
   | { type: "shop"; npcId: string; role: string; name: string; greeting: string; tab: "buy" | "sell" | "upgrades" }
   | { type: "shipping_bin"; payload: ShippingBinPayload }
   | { type: "mailbox"; letters: MailLetter[]; idx: number }
+  | { type: "note"; title: string; text: string; icon: UiSpriteKind }
+  | { type: "directory" }
   | { type: "chest"; chestId: string }
   | { type: "day_summary"; payload: DaySummaryPayload }
   | { type: "settings"; tab: "audio" | "controls" | "save" | "credits" };
@@ -55,8 +57,10 @@ export class HudManager {
   private hudContainer: HTMLDivElement;
   private topHud: HTMLDivElement;
   private playersBar: HTMLDivElement;
+  private contextBar: HTMLDivElement;
   private bottomHud: HTMLDivElement;
   private chatPanel: HTMLDivElement;
+  private chatCollapsed = false;
   private chatLog: HTMLDivElement;
   private chatInput: HTMLInputElement;
   private modalHost: HTMLDivElement;
@@ -89,6 +93,10 @@ export class HudManager {
     this.playersBar.className = "players-online-bar";
     this.hudContainer.appendChild(this.playersBar);
 
+    this.contextBar = document.createElement("div");
+    this.contextBar.className = "context-prompt-host";
+    this.hudContainer.appendChild(this.contextBar);
+
     this.bottomHud = document.createElement("div");
     this.bottomHud.className = "bottom-hud";
     this.hudContainer.appendChild(this.bottomHud);
@@ -96,19 +104,24 @@ export class HudManager {
     this.chatPanel = document.createElement("div");
     this.chatPanel.className = "chat-panel";
     this.chatPanel.innerHTML = `
-      <div class="chat-log"></div>
-      <div class="emote-bar">
-        ${EMOTES.map((e) => {
-          const inner =
-            "icon" in e
-              ? renderUiSpriteHtml(e.icon as UiSpriteKind, 18)
-              : `<span class="emote-badge-txt">${e.badge}</span>`;
-          return `<button class="emote-btn" title="${e.text}" data-emote="${e.id}">${inner}</button>`;
-        }).join("")}
+      <div class="chat-header-row">
+        <button class="pixel-btn small secondary chat-toggle-btn" id="btn-toggle-chat" title="Collapse or expand chat">Chat -</button>
       </div>
-      <div class="chat-input-row">
-        <input class="pixel-input" id="chat-input" placeholder="Press Enter to chat..." maxlength="140" style="font-size:11px;padding:5px 7px;" />
-        <button class="pixel-btn small" id="chat-send">Send</button>
+      <div class="chat-body" id="chat-body">
+        <div class="chat-log"></div>
+        <div class="emote-bar">
+          ${EMOTES.map((e) => {
+            const inner =
+              "icon" in e
+                ? renderUiSpriteHtml(e.icon as UiSpriteKind, 18)
+                : `<span class="emote-badge-txt">${e.badge}</span>`;
+            return `<button class="emote-btn" title="${e.text}" data-emote="${e.id}">${inner}</button>`;
+          }).join("")}
+        </div>
+        <div class="chat-input-row">
+          <input class="pixel-input" id="chat-input" placeholder="Press Enter to chat..." maxlength="140" style="font-size:11px;padding:5px 7px;" />
+          <button class="pixel-btn small" id="chat-send">Send</button>
+        </div>
       </div>
     `;
     this.hudContainer.appendChild(this.chatPanel);
@@ -165,6 +178,30 @@ export class HudManager {
       audioManager.playSfx("menu_open", 0.6);
     }
     this.setModal({ type: "shipping_bin", payload });
+  }
+
+  public setContextPrompt(prompt: { key: string; label: string } | null): void {
+    if (!prompt || this.activeModal.type !== "none") {
+      this.contextBar.innerHTML = "";
+      return;
+    }
+    this.contextBar.innerHTML = `
+      <div class="context-prompt-pill">
+        <span class="context-keycap">${this.esc(prompt.key)}</span>
+        <span class="context-label">${this.esc(prompt.label)}</span>
+      </div>
+    `;
+  }
+
+  public openNote(note: { title: string; text: string; icon?: string }): void {
+    audioManager.playSfx("ui_hover", 0.5);
+    const validIcon = (note.icon as UiSpriteKind) || "sign";
+    this.setModal({ type: "note", title: note.title, text: note.text, icon: validIcon });
+  }
+
+  public openDirectory(): void {
+    audioManager.playSfx("menu_open", 0.55);
+    this.setModal({ type: "directory" });
   }
 
   public openMailbox(payload: MailboxPayload): void {
@@ -272,9 +309,10 @@ export class HudManager {
   private setModal(m: ActiveModal): void {
     this.clearDialogTimers();
     this.activeModal = m;
-    const isDialog = m.type === "dialog";
-    this.bottomHud.classList.toggle("hidden", isDialog);
-    this.chatPanel.classList.toggle("hidden", isDialog);
+    const isBottomCard = m.type === "dialog" || m.type === "note";
+    this.bottomHud.classList.toggle("hidden", isBottomCard);
+    this.chatPanel.classList.toggle("hidden", isBottomCard);
+    if (m.type !== "none") this.contextBar.innerHTML = "";
     this.onModalToggle(m.type !== "none");
     this.renderModal();
   }
@@ -305,6 +343,7 @@ export class HudManager {
           this.chatInput.blur();
         } else if (!focusedInput) {
           e.preventDefault();
+          if (this.chatCollapsed) this.setChatCollapsed(false);
           this.chatInput.focus();
         }
         return;
@@ -312,9 +351,26 @@ export class HudManager {
 
       if (focusedInput) return;
 
+      if (this.activeModal.type === "note" && (e.code === "Space" || e.key.toLowerCase() === "f" || e.key === "Enter")) {
+        e.preventDefault();
+        audioManager.playSfx("menu_close", 0.45);
+        this.setModal({ type: "none" });
+        return;
+      }
+
       if (this.activeModal.type === "dialog" && (e.code === "Space" || e.key.toLowerCase() === "f")) {
         e.preventDefault();
         this.advanceOrRevealDialog();
+        return;
+      }
+
+      if (e.key.toLowerCase() === "m") {
+        if (this.activeModal.type === "directory") {
+          audioManager.playSfx("menu_close", 0.55);
+          this.setModal({ type: "none" });
+        } else if (this.activeModal.type === "none") {
+          this.openDirectory();
+        }
         return;
       }
 
@@ -368,7 +424,19 @@ export class HudManager {
     );
   }
 
+  private setChatCollapsed(collapsed: boolean): void {
+    this.chatCollapsed = collapsed;
+    const body = this.chatPanel.querySelector("#chat-body") as HTMLElement | null;
+    const btn = this.chatPanel.querySelector("#btn-toggle-chat") as HTMLButtonElement | null;
+    if (body) body.classList.toggle("hidden", collapsed);
+    if (btn) btn.textContent = collapsed ? "Chat +" : "Chat -";
+  }
+
   private bindChatAndEmotes(): void {
+    this.chatPanel.querySelector("#btn-toggle-chat")?.addEventListener("click", () => {
+      audioManager.playSfx("ui_hover", 0.45);
+      this.setChatCollapsed(!this.chatCollapsed);
+    });
     this.chatPanel.querySelector("#chat-send")?.addEventListener("click", () => this.sendChatMessage());
     this.chatPanel.querySelectorAll<HTMLButtonElement>("[data-emote]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -406,8 +474,8 @@ export class HudManager {
         <div class="pixel-panel hud-pill gold-pill">
           ${renderUiSpriteHtml("gold", 16)} <span>${st.gold}g</span>
         </div>
-        <div class="pixel-panel hud-pill">
-          ${renderUiSpriteHtml("sign", 16)} <span>${zoneName}</span>
+        <div class="pixel-panel hud-pill room-pill" id="btn-open-directory" title="Click or press M for Valley Directory">
+          ${renderUiSpriteHtml("sign", 16)} <span>${zoneName}</span> <span class="hud-key-hint">(M)</span>
         </div>
       </div>
       <div class="hud-cluster">
@@ -420,6 +488,9 @@ export class HudManager {
       </div>
     `;
 
+    this.topHud.querySelector("#btn-open-directory")?.addEventListener("click", () => {
+      this.openDirectory();
+    });
     this.topHud.querySelector("#btn-copy-invite")?.addEventListener("click", () => {
       const shareUrl = `${window.location.origin}${window.location.pathname}?farm=${st.roomCode}`;
       navigator.clipboard?.writeText(shareUrl).catch(() => {});
@@ -496,13 +567,14 @@ export class HudManager {
     const sleepBannerHtml =
       st.sleepingCount > 0
         ? `<div class="sleep-banner">Zzz ${st.sleepingCount}/${st.totalPlayers} sleeping in bed...</div>`
-        : lp.zone === "farmhouse"
-        ? `<div class="sleep-banner">Press F near a bed to sleep &amp; save</div>`
         : "";
+    const heldPillHtml = heldDef
+      ? `<div class="held-item-name">${this.esc(heldLabel)}</div>`
+      : "";
 
     this.bottomHud.innerHTML = `
       ${sleepBannerHtml}
-      <div class="held-item-name">${this.esc(heldLabel)}</div>
+      ${heldPillHtml}
       <div class="hotbar-wrap">
         <div class="pixel-panel hotbar-slots">${slotsHtml.join("")}</div>
         <div class="pixel-panel energy-box ${lowEnergy ? "low-energy" : ""}" title="Energy: ${lp.energy}/${lp.maxEnergy}${lowEnergy ? " (Eat food to refill!)" : ""}">
@@ -539,6 +611,10 @@ export class HudManager {
       this.renderShippingBinModal(m.payload);
     } else if (m.type === "mailbox") {
       this.renderMailboxModal(m);
+    } else if (m.type === "note") {
+      this.renderNoteModal(m);
+    } else if (m.type === "directory") {
+      this.renderDirectoryModal();
     } else if (m.type === "chest") {
       this.renderChestModal(m.chestId);
     } else if (m.type === "day_summary") {
@@ -824,6 +900,90 @@ export class HudManager {
       audioManager.playSfx("ui_hover", 0.45);
       this.setModal({ ...m, idx: (m.idx + 1) % m.letters.length });
     });
+  }
+
+  private renderNoteModal(m: Extract<ActiveModal, { type: "note" }>): void {
+    this.modalHost.innerHTML = `
+      <div class="dialog-backdrop" id="modal-bg">
+        <div class="pixel-panel note-card" id="note-card-box">
+          <div class="note-card-header">
+            <span class="hud-inline">${renderUiSpriteHtml(m.icon, 18)} <strong>${this.esc(m.title)}</strong></span>
+            <span class="note-card-hint">Space / Click</span>
+          </div>
+          <p class="note-card-text">${this.esc(m.text)}</p>
+        </div>
+      </div>
+    `;
+    const close = () => {
+      audioManager.playSfx("menu_close", 0.45);
+      this.setModal({ type: "none" });
+    };
+    this.modalHost.querySelector("#modal-bg")?.addEventListener("click", close);
+    this.modalHost.querySelector("#note-card-box")?.addEventListener("click", close);
+  }
+
+  private renderDirectoryModal(): void {
+    const st = this.net.state;
+    const lp = this.net.localPlayer;
+    if (!st || !lp) return;
+
+    const playersByZone = new Map<string, string[]>();
+    st.players?.forEach((p: any) => {
+      const list = playersByZone.get(p.zone) || [];
+      list.push(p.name);
+      playersByZone.set(p.zone, list);
+    });
+
+    const entries: Array<{ zone: ZoneId; title: string; where: string; desc: string; icon: UiSpriteKind }> = [
+      { zone: "farm", title: "Meadowbrook Farm", where: "Home Valley", desc: "Crop fields, Coop/Barn pasture, Shipping Bin, Mailbox, Farm Bell & Pondside Beehive.", icon: "carrot" },
+      { zone: "farmhouse", title: "Farmhouse Interior", where: "Farm North", desc: "3-room home: West Bedroom (4 beds), Central Hearth & Starter Chest, East Kitchen.", icon: "chest" },
+      { zone: "town", title: "Blossom Town", where: "East of Farm", desc: "Multi-level Fountain Square, river stone bridge & 4 enterable shops and cottages.", icon: "apple" },
+      { zone: "bob_shop", title: "Bob's General Store", where: "Town Upper Terrace", desc: "Farmer Bob's Seed & Supply Shop + connected East Family Parlor (playable Piano).", icon: "seed" },
+      { zone: "jack_forge", title: "Jack's Forge & Ranch", where: "West Blossom Town", desc: "Blacksmith Jack's Tool Upgrades & Farm Animals + Carpenter Study & Bedroom.", icon: "pickaxe" },
+      { zone: "chloe_cottage", title: "Chloe's Bakery", where: "Town East Bridge", desc: "Chef Chloe's homemade energy meals (+45 to +90 EN) & cozy cafe parlor.", icon: "apple" },
+      { zone: "village_study", title: "Blossom Library", where: "SW Blossom Town", desc: "Reading Hall with Valley Guides, Grandfather Clock & Music Conservatory.", icon: "sign" },
+      { zone: "beach", title: "Sunny Cove Beach", where: "South of Farm", desc: "Wooden ocean fishing pier, washed-up Sea Crystals & coastal cove.", icon: "fish" },
+      { zone: "fin_cabin", title: "Fin's Tackle Cabin", where: "East Beach Shore", desc: "Fisherman Fin's Fish Market (+10% bonus on all fish!) & Captain's Quarters.", icon: "fish" },
+    ];
+
+    const rowsHtml = entries
+      .map((e) => {
+        const isHere = lp.zone === e.zone;
+        const people = playersByZone.get(e.zone) || [];
+        const peopleHtml =
+          people.length > 0
+            ? `<div class="dir-players">${people.map((n) => `<span class="dir-player-tag">${this.esc(n)}</span>`).join("")}</div>`
+            : "";
+        return `
+          <div class="list-row ${isHere ? "dir-here" : ""}">
+            <div class="list-row-left">
+              ${renderUiSpriteHtml(e.icon, 22)}
+              <div>
+                <div class="list-row-title">${this.esc(e.title)} ${isHere ? `<span class="dir-here-badge">Here</span>` : ""}</div>
+                <div class="list-row-sub"><strong>${this.esc(e.where)}</strong> · ${this.esc(e.desc)}</div>
+                ${peopleHtml}
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    this.modalHost.innerHTML = `
+      <div class="modal-backdrop" id="modal-bg">
+        <div class="pixel-panel modal-box" style="max-width:580px;">
+          <div class="modal-header">
+            <h2 class="hud-inline">${renderUiSpriteHtml("sign", 18)} <span>Meadowbrook Valley Directory</span></h2>
+            <button class="pixel-btn small secondary" id="modal-close">X</button>
+          </div>
+          <div class="modal-body">
+            <p style="margin:0 0 10px;font-size:11px;color:#5c3e26;">Walk up to any building door and press <strong>F</strong>, click the door, or walk in to visit villagers indoors.</p>
+            <div class="shop-list">${rowsHtml}</div>
+          </div>
+        </div>
+      </div>
+    `;
+    this.bindModalClose();
   }
 
   private advanceOrRevealDialog(): void {
@@ -1314,17 +1474,17 @@ export class HudManager {
         <div style="font-size:12px;line-height:1.8;">
           <div><strong>WASD / Arrow Keys</strong> — Walk (hold <strong>Shift</strong> to sprint)</div>
           <div><strong>Left Click / Space</strong> — Use selected Tool, plant Seed, eat Crop, or place Craftable</div>
-          <div><strong>Right Click / F</strong> — Interact (Harvest, Pet/Collect Animals, Open Chest, Ship Item, Sleep, Talk to Shopkeepers)</div>
+          <div><strong>Right Click / F</strong> — Open Doors, Talk to Villagers, Harvest, Pet Animals, Ship, Sleep, or Inspect Books &amp; Furniture</div>
           <div><strong>1–9, 0 / Mouse Wheel</strong> — Switch Hotbar slot</div>
-          <div><strong>E</strong> — Backpack & Inventory · <strong>C</strong> — Crafting</div>
+          <div><strong>E</strong> — Backpack &amp; Inventory · <strong>C</strong> — Crafting · <strong>M</strong> — Valley Directory</div>
           <div><strong>Enter</strong> — Chat · <strong>Esc</strong> — Close menu</div>
           <hr style="border:1px dashed #9e6238;margin:10px 0;" />
           <div style="color:#5c3e26;">
             <strong>Quick Start Tips:</strong><br/>
             1. Till grass with the <strong>Hoe</strong>, plant <strong>Seeds</strong>, and water with the <strong>Watering Can</strong> (refill at the pond or well).<br/>
-            2. Walk <strong>East</strong> to Blossom Town for Farmer Bob's Seed Shop & Blacksmith Jack's Tool Upgrades + Animals.<br/>
-            3. Walk <strong>South</strong> to Sunny Cove Beach for Pier Fishing & Fisherman Fin (+10% fish prices!).<br/>
-            4. Enter your <strong>Farmhouse</strong> and press <strong>F</strong> near a bed when everyone is ready to sleep & save!
+            2. Walk <strong>East</strong> to Blossom Town and enter doors for Bob's General Store, Jack's Forge &amp; Ranch, Chloe's Bakery, and Blossom Library.<br/>
+            3. Walk <strong>South</strong> to Sunny Cove Beach for Pier Fishing &amp; Fin's Tackle Cabin (+10% fish prices!).<br/>
+            4. Press <strong>M</strong> (or click the location name at top) anytime to open the Valley Directory and see where everyone is!
           </div>
         </div>
       `;

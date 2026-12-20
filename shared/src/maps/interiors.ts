@@ -1,96 +1,101 @@
 import type { BaseTile, MapDef } from "./types.ts";
 
-function makeInteriorShell(
-  width: number,
-  height: number,
-  floor: BaseTile,
-  exitX: number
-): BaseTile[][] {
-  const tiles: BaseTile[][] = Array.from({ length: height }, () =>
-    Array.from({ length: width }, () => floor)
-  );
-  for (let x = 0; x < width; x++) {
-    tiles[0][x] = "wall";
-    tiles[1][x] = "wall";
-    tiles[2][x] = "wall";
-    tiles[height - 1][x] = "wall";
+function fillRect(
+  tiles: BaseTile[][],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  t: BaseTile
+): void {
+  for (let yy = y; yy < y + h; yy++) {
+    for (let xx = x; xx < x + w; xx++) {
+      if (yy >= 0 && yy < tiles.length && xx >= 0 && xx < tiles[0].length) {
+        tiles[yy][xx] = t;
+      }
+    }
   }
-  for (let y = 0; y < height; y++) {
-    tiles[y][0] = "wall";
-    tiles[y][width - 1] = "wall";
-  }
-  tiles[height - 1][exitX] = floor;
-  tiles[height - 1][exitX + 1] = floor;
-  return tiles;
+}
+
+function createWallGrid(width: number, height: number): BaseTile[][] {
+  return Array.from({ length: height }, () => Array.from({ length: width }, () => "wall" as BaseTile));
 }
 
 /**
- * 1. Bob's General Store & Family Home (Blossom Town Upper Terrace)
- * Inspired by Pierre's General Store: bright plaster shopfront + connected cozy living quarters!
+ * 1. Bob's General Store & Family Home (Blossom Town Upper Terrace — 22x16, 3 Partitioned Rooms!)
+ * - West General Store (x=1..12, y=3..14) — herringbone oak parquet, counter with Farmer Bob, produce aisles
+ * - SE Family Parlor (x=14..20, y=9..14) — diagonal cedar floor, upright piano, crimson rug & sofa
+ * - NE Private Kitchen & Bedroom (x=14..20, y=3..6) — separated by a real 2-row horizontal plaster partition wall!
  */
 export function createBobShopMap(): MapDef {
-  const width = 20;
-  const height = 15;
-  const tiles = makeInteriorShell(width, height, "wood_floor", 8);
+  const width = 22;
+  const height = 16;
+  const tiles = createWallGrid(width, height);
 
-  // Dark walnut planks in Bob's East Family Quarters (x=13..18)
-  for (let y = 3; y <= 13; y++) {
-    for (let x = 13; x <= 18; x++) {
-      tiles[y][x] = "wood_floor_dark";
-    }
-  }
-  // Architectural interior divider wall at x=12 with a generous 3-tile open archway (y=8..10)!
-  for (let y = 3; y <= 7; y++) tiles[y][12] = "wall";
-  for (let y = 11; y <= 13; y++) tiles[y][12] = "wall";
+  // Room 1: General Store front hall
+  fillRect(tiles, 1, 3, 12, 12, "wood_parquet");
+  // Room 2: SE Family Living Parlor
+  fillRect(tiles, 14, 9, 7, 6, "wood_diag");
+  // Room 3: NE Private Kitchen & Bedroom (partitioned by 2-row wall at y=7..8!)
+  fillRect(tiles, 14, 3, 7, 4, "wood_floor");
+
+  // Wide 3-tile timber archway between Store <-> Family Parlor (x=13, y=9..11)
+  fillRect(tiles, 13, 9, 1, 3, "wood_parquet");
+  // Clean 2-tile doorway between Family Parlor <-> Private Kitchen/Bedroom (x=18..19, y=7..8)
+  fillRect(tiles, 18, 7, 2, 2, "wood_floor");
+
+  // South exit doorway opening (x=6..7, y=15)
+  tiles[15][6] = "wood_parquet";
+  tiles[15][7] = "wood_parquet";
 
   const props: MapDef["props"] = [
-    // North Wall windows, wall clock, painting & family hearth
-    { kind: "window", tx: 4, ty: 1 },
-    { kind: "clock_wall", tx: 7, ty: 1, variant: 2 },
+    // ==================== ROOM 1: GENERAL STORE ====================
+    { kind: "window", tx: 3, ty: 1 },
+    { kind: "clock_wall", tx: 6, ty: 1, variant: 2 },
     { kind: "window", tx: 9, ty: 1 },
-    { kind: "fireplace", tx: 14, ty: 2, solid: true, solidW: 2 },
-    { kind: "painting", tx: 17, ty: 1 },
-
-    // Shopfront back wall stock & shelves
-    { kind: "plant", tx: 1, ty: 3, variant: 1, solid: true },
-    { kind: "bookshelf", tx: 2, ty: 3, solid: true, solidW: 2 },
-    { kind: "indoor_sign", tx: 5, ty: 3, solid: true },
-    { kind: "crate", tx: 7, ty: 3, solid: true },
-    { kind: "keg", tx: 8, ty: 3, solid: true },
+    { kind: "bookshelf", tx: 1, ty: 3, solid: true, solidW: 2 },
+    { kind: "indoor_sign", tx: 3, ty: 3, solid: true },
     { kind: "bookshelf", tx: 10, ty: 3, solid: true, solidW: 2 },
 
-    // Long Oak Shop Counter (Farmer Bob stands behind at (6, 5)!)
+    // Long Oak Shop Counter (Farmer Bob stands cleanly behind at (6, 5)!)
     { kind: "counter", tx: 4, ty: 6, variant: 0, solid: true, solidW: 2 },
     { kind: "counter", tx: 6, ty: 6, variant: 0, solid: true, solidW: 2 },
     { kind: "counter", tx: 8, ty: 6, variant: 0, solid: true, solidW: 2 },
-    { kind: "table_item", tx: 4, ty: 6, variant: 5 }, // honey jar on counter
+    { kind: "table_item", tx: 4, ty: 6, variant: 5 }, // honey jar
     { kind: "table_item", tx: 7, ty: 6, variant: 0 }, // open seed ledger
     { kind: "table_item", tx: 9, ty: 6, variant: 2 }, // brass candle
 
-    // Shop Floor displays, barrels, sage rug & floor lamp
-    { kind: "rug", tx: 5, ty: 8, variant: 2 },
+    // Store Aisles & Native-Scale 3x3 Sage Green Rug
+    { kind: "rug", tx: 6, ty: 10, variant: 2 },
     { kind: "barrel_produce", tx: 2, ty: 8, solid: true },
     { kind: "barrel_produce", tx: 2, ty: 9, solid: true },
     { kind: "keg", tx: 2, ty: 10, solid: true },
     { kind: "crate", tx: 3, ty: 8, solid: true },
     { kind: "flower_barrel", tx: 3, ty: 10, variant: 2, solid: true },
-    { kind: "lamp", tx: 10, ty: 9, variant: 2, solid: true },
-    { kind: "plant", tx: 1, ty: 12, variant: 0, solid: true },
-    { kind: "flower_barrel", tx: 11, ty: 12, variant: 1, solid: true },
+    { kind: "lamp", tx: 11, ty: 8, variant: 2, solid: true },
+    { kind: "plant", tx: 1, ty: 13, variant: 0, solid: true },
+    { kind: "flower_barrel", tx: 11, ty: 13, variant: 1, solid: true },
+    { kind: "doormat", tx: 6, ty: 14, variant: 2 },
 
-    // Bob's East Family Quarters (piano, sofa, kitchen nook, cozy bed!)
-    { kind: "stove", tx: 13, ty: 3, variant: 1, solid: true },
-    { kind: "sink", tx: 16, ty: 3, variant: 0, solid: true },
-    { kind: "fridge", tx: 18, ty: 3, solid: true },
-    { kind: "rug", tx: 14, ty: 6, variant: 7 },
-    { kind: "piano", tx: 15, ty: 5, solid: true, solidW: 2 },
-    { kind: "sofa", tx: 14, ty: 8, solid: true, solidW: 2 },
-    { kind: "bed", tx: 17, ty: 11, variant: 2, solid: true },
-    { kind: "lamp", tx: 13, ty: 12, variant: 0, solid: true },
-    { kind: "plant", tx: 18, ty: 12, variant: 2, solid: true },
+    // ==================== ROOM 2: SE FAMILY PARLOR ====================
+    { kind: "painting", tx: 17, ty: 8 }, // hung cleanly beside the piano on the plaster partition wall!
+    { kind: "piano", tx: 15, ty: 9, solid: true, solidW: 2 },
+    { kind: "rug", tx: 17, ty: 11, variant: 7 },
+    { kind: "sofa", tx: 15, ty: 13, solid: true, solidW: 2 },
+    { kind: "lamp", tx: 14, ty: 13, variant: 0, solid: true },
+    { kind: "plant", tx: 20, ty: 13, variant: 2, solid: true },
 
-    // Welcome mat
-    { kind: "doormat", tx: 8, ty: 13, variant: 2 },
+    // ==================== ROOM 3: NE KITCHEN & BEDROOM ====================
+    { kind: "window", tx: 15, ty: 1 },
+    { kind: "fireplace", tx: 17, ty: 2, solid: true, solidW: 2 },
+    { kind: "window", tx: 19, ty: 1 },
+    { kind: "stove", tx: 14, ty: 3, variant: 1, solid: true },
+    { kind: "sink", tx: 15, ty: 3, variant: 0, solid: true },
+    { kind: "fridge", tx: 16, ty: 3, solid: true },
+    { kind: "nightstand", tx: 19, ty: 4, variant: 0, solid: true },
+    { kind: "table_lamp", tx: 19, ty: 4, variant: 0 },
+    { kind: "bed", tx: 20, ty: 4, variant: 2, solid: true },
+    { kind: "rug_oval", tx: 16, ty: 5, variant: 7 },
   ];
 
   const npcs: MapDef["npcs"] = [
@@ -108,7 +113,7 @@ export function createBobShopMap(): MapDef {
   const warps: MapDef["warps"] = [
     {
       id: "exit_bob_shop",
-      rect: { x: 8, y: 13, w: 2, h: 2 },
+      rect: { x: 6, y: 14, w: 2, h: 2 },
       targetZone: "town",
       targetTx: 17,
       targetTy: 10,
@@ -126,12 +131,12 @@ export function createBobShopMap(): MapDef {
       tx: 6,
       ty: 5,
       radiusTiles: 3.1,
-      label: "Farmer Bob",
+      label: "Talk to Farmer Bob",
     },
     {
       id: "bob_seed_almanac",
       kind: "inspect",
-      tx: 2,
+      tx: 1,
       ty: 3,
       radiusTiles: 2.0,
       label: "Seed Almanac",
@@ -140,10 +145,10 @@ export function createBobShopMap(): MapDef {
     {
       id: "bob_notice",
       kind: "inspect",
-      tx: 5,
+      tx: 3,
       ty: 3,
       radiusTiles: 2.0,
-      label: "Store Notice",
+      label: "Store Board",
       message: "Notice: Sell crops directly across the counter, or drop them in your Farm Shipping Bin overnight.",
     },
     {
@@ -159,7 +164,7 @@ export function createBobShopMap(): MapDef {
       id: "bob_piano",
       kind: "piano",
       tx: 15,
-      ty: 5,
+      ty: 9,
       radiusTiles: 2.0,
       label: "Play Piano",
       message: "You tap a warm, sunlit melody on Bob's upright parlor piano!",
@@ -167,7 +172,7 @@ export function createBobShopMap(): MapDef {
     {
       id: "bob_fireplace",
       kind: "fireplace",
-      tx: 14,
+      tx: 17,
       ty: 3,
       radiusTiles: 2.0,
       label: "Toggle Hearth",
@@ -175,8 +180,8 @@ export function createBobShopMap(): MapDef {
     {
       id: "bob_bed",
       kind: "inspect",
-      tx: 17,
-      ty: 11,
+      tx: 20,
+      ty: 4,
       radiusTiles: 1.9,
       label: "Bob's Bed",
       message: "That's Farmer Bob's bed! Head home to your own Farmhouse when it's time to sleep.",
@@ -199,62 +204,76 @@ export function createBobShopMap(): MapDef {
     npcs,
     warps,
     interactSpots,
-    defaultSpawn: { tx: 9, ty: 12 },
+    defaultSpawn: { tx: 6, ty: 13 },
   };
 }
 
 /**
- * 2. Jack's Forge & Ranch (Blossom Town West Blacksmith)
- * Inspired by Clint's Blacksmith & Robin's Workshop: stone walls, slate floor, roaring furnaces & anvil!
+ * 2. Jack's Forge & Ranch (Blossom Town West Blacksmith — 19x15, 3 Partitioned Rooms!)
+ * - West Forge & Service Counter (x=1..10, y=3..13) — stone flagstone & slate tile, twin furnaces & anvil
+ * - SE Carpenter & Ranch Study (x=12..17, y=9..13) — dark walnut planks, blueprint desk & burgundy rug
+ * - NE Private Bedroom (x=12..17, y=3..6) — separated by a 2-row horizontal stone partition wall!
  */
 export function createJackForgeMap(): MapDef {
-  const width = 17;
-  const height = 14;
-  const tiles = makeInteriorShell(width, height, "stone_floor", 7);
+  const width = 19;
+  const height = 15;
+  const tiles = createWallGrid(width, height);
 
-  // Warm dark hardwood floor in Jack's East Carpenter & Ranch Study (x=11..15)
-  for (let y = 3; y <= 12; y++) {
-    for (let x = 11; x <= 15; x++) {
-      tiles[y][x] = "wood_floor_dark";
-    }
-  }
+  // Room 1: Smelting Forge Bay (flagstone) + Counter Area (clean slate tiles)
+  fillRect(tiles, 1, 3, 5, 11, "stone_floor");
+  fillRect(tiles, 6, 3, 5, 11, "stone_tile");
+  // Room 2: SE Carpenter & Ranch Study
+  fillRect(tiles, 12, 9, 6, 5, "wood_floor_dark");
+  // Room 3: NE Private Bedroom (partitioned by y=7..8 wall!)
+  fillRect(tiles, 12, 3, 6, 4, "wood_diag");
+
+  // Wide 3-tile doorway from Forge -> Carpenter Study (x=11, y=9..11)
+  fillRect(tiles, 11, 9, 1, 3, "stone_tile");
+  // Clean 2-tile doorway from Carpenter Study -> Private Bedroom (x=15..16, y=7..8)
+  fillRect(tiles, 15, 7, 2, 2, "wood_floor_dark");
+
+  // South exit doorway opening (x=7..8, y=14)
+  tiles[14][7] = "stone_tile";
+  tiles[14][8] = "stone_tile";
 
   const props: MapDef["props"] = [
-    // North wall clock, windows & framed painting
-    { kind: "clock_wall", tx: 9, ty: 1, variant: 0 },
-    { kind: "window", tx: 12, ty: 1 },
-    { kind: "painting", tx: 13, ty: 1 },
-    { kind: "window", tx: 14, ty: 1 },
-
-    // West Forge Bay: twin glowing Furnaces, gleaming Anvil, quench barrels & grindstone!
+    // ==================== ROOM 1: SMELTING FORGE & COUNTER ====================
+    { kind: "clock_wall", tx: 8, ty: 1, variant: 0 },
     { kind: "furnace", tx: 2, ty: 3, solid: true },
     { kind: "furnace", tx: 4, ty: 3, solid: true },
     { kind: "anvil", tx: 3, ty: 5, solid: true },
     { kind: "barrel_water", tx: 1, ty: 5, solid: true },
     { kind: "grindstone", tx: 1, ty: 7, solid: true },
-    { kind: "crate", tx: 2, ty: 9, solid: true },
     { kind: "crate", tx: 1, ty: 10, solid: true },
-    { kind: "barrel_water", tx: 2, ty: 10, solid: true },
-    { kind: "indoor_sign", tx: 6, ty: 3, solid: true },
+    { kind: "crate", tx: 2, ty: 10, solid: true },
+    { kind: "barrel_water", tx: 2, ty: 11, solid: true },
 
-    // Dark Walnut Tool & Ranch Counter (Blacksmith Jack stands behind at (8, 5)!)
+    // Dark Walnut Service Counter (Blacksmith Jack stands cleanly behind at (8, 5)!)
     { kind: "counter", tx: 6, ty: 6, variant: 2, solid: true, solidW: 2 },
     { kind: "counter", tx: 8, ty: 6, variant: 2, solid: true, solidW: 2 },
     { kind: "table_item", tx: 6, ty: 6, variant: 2 }, // forge candle
-    { kind: "table_item", tx: 9, ty: 6, variant: 0 }, // upgrade order book
+    { kind: "table_item", tx: 9, ty: 6, variant: 0 }, // upgrade order ledger
+    { kind: "doormat", tx: 7, ty: 13, variant: 5 },
 
-    // East Carpenter & Livestock Study Nook
-    { kind: "rug", tx: 11, ty: 6, variant: 5 },
-    { kind: "desk", tx: 12, ty: 3, variant: 1, solid: true, solidW: 2 },
-    { kind: "table_item", tx: 12, ty: 3, variant: 0 }, // ranch blueprints
-    { kind: "bookshelf", tx: 14, ty: 3, solid: true, solidW: 2 },
-    { kind: "lamp", tx: 11, ty: 5, variant: 3, solid: true },
-    { kind: "bed", tx: 14, ty: 9, variant: 0, solid: true },
-    { kind: "indoor_bench", tx: 12, ty: 11, solid: true, solidW: 2 },
-    { kind: "plant", tx: 15, ty: 11, variant: 0, solid: true },
+    // ==================== ROOM 2: SE CARPENTER & RANCH STUDY ====================
+    { kind: "painting", tx: 13, ty: 8 }, // hung on south-facing stone partition wall!
+    { kind: "desk", tx: 12, ty: 9, variant: 1, solid: true, solidW: 2 },
+    { kind: "table_item", tx: 12, ty: 9, variant: 0 }, // ranch blueprints
+    { kind: "stool", tx: 12, ty: 10, solid: true },
+    { kind: "rug", tx: 14, ty: 11, variant: 5 },
+    { kind: "indoor_bench", tx: 15, ty: 13, solid: true, solidW: 2 },
+    { kind: "lamp", tx: 17, ty: 10, variant: 3, solid: true },
+    { kind: "plant", tx: 17, ty: 12, variant: 0, solid: true },
 
-    // Welcome mat
-    { kind: "doormat", tx: 7, ty: 12, variant: 5 },
+    // ==================== ROOM 3: NE PRIVATE BEDROOM ====================
+    { kind: "window", tx: 13, ty: 1 },
+    { kind: "window", tx: 16, ty: 1 },
+    { kind: "bookshelf", tx: 12, ty: 3, solid: true, solidW: 2 },
+    { kind: "wardrobe", tx: 14, ty: 3, variant: 2, solid: true, solidW: 2 },
+    { kind: "nightstand", tx: 16, ty: 4, variant: 2, solid: true },
+    { kind: "table_lamp", tx: 16, ty: 4, variant: 3 },
+    { kind: "bed", tx: 17, ty: 4, variant: 0, solid: true },
+    { kind: "rug_round", tx: 14, ty: 5, variant: 5 },
   ];
 
   const npcs: MapDef["npcs"] = [
@@ -272,7 +291,7 @@ export function createJackForgeMap(): MapDef {
   const warps: MapDef["warps"] = [
     {
       id: "exit_jack_forge",
-      rect: { x: 7, y: 12, w: 2, h: 2 },
+      rect: { x: 7, y: 13, w: 2, h: 2 },
       targetZone: "town",
       targetTx: 3,
       targetTy: 12,
@@ -290,7 +309,7 @@ export function createJackForgeMap(): MapDef {
       tx: 8,
       ty: 5,
       radiusTiles: 3.1,
-      label: "Blacksmith Jack",
+      label: "Talk to Blacksmith Jack",
     },
     {
       id: "jack_furnace",
@@ -298,7 +317,7 @@ export function createJackForgeMap(): MapDef {
       tx: 2,
       ty: 3,
       radiusTiles: 2.2,
-      label: "Inspect Furnace",
+      label: "Smelting Furnace",
       message: "The smelter glows white-hot! Copper, Iron, and Gold ores melt cleanly inside.",
     },
     {
@@ -316,25 +335,34 @@ export function createJackForgeMap(): MapDef {
       tx: 1,
       ty: 7,
       radiusTiles: 1.9,
-      label: "Grindstone",
+      label: "Whetstone Grindstone",
       message: "A well-worn whetstone for keeping hoes, axes, and pickaxes razor sharp.",
     },
     {
       id: "jack_desk",
       kind: "inspect",
       tx: 12,
-      ty: 3,
+      ty: 9,
       radiusTiles: 2.0,
       label: "Ranch Ledger",
       message: "Jack's Livestock Notes: Feed hay at the pasture trough and ring your Farm Bell to gather animals!",
     },
     {
+      id: "jack_bookshelf",
+      kind: "inspect",
+      tx: 12,
+      ty: 3,
+      radiusTiles: 2.0,
+      label: "Smithing Manual",
+      message: "Forging Guide: Copper tools reach 2 tiles, Iron reaches 3 tiles, and Gold reaches a full 3x3 square!",
+    },
+    {
       id: "jack_bed",
       kind: "inspect",
-      tx: 14,
-      ty: 9,
+      tx: 17,
+      ty: 4,
       radiusTiles: 1.9,
-      label: "Jack's Bed",
+      label: "Jack's Cot",
       message: "That's Blacksmith Jack's cot! Smells faintly of oak sawdust and forge embers.",
     },
   ];
@@ -355,53 +383,70 @@ export function createJackForgeMap(): MapDef {
     npcs,
     warps,
     interactSpots,
-    defaultSpawn: { tx: 8, ty: 11 },
+    defaultSpawn: { tx: 7, ty: 12 },
   };
 }
 
 /**
- * 3. Fin's Tackle & Harbor Shop (Sunny Cove Beach)
- * Inspired by Willy's Fish Shop on the Pier: weathered timber planks, ocean-blue rugs & catch barrels!
+ * 3. Fin's Tackle & Harbor Cabin (Sunny Cove Beach — 18x14, Stepped 2-Room Coastal Shack!)
+ * - West Harbor Tackle Shop (x=1..10, y=3..12) — dark deck planks, fish barrels, tackle counter with Fin
+ * - East Captain's Hearth & Chart Room (x=12..16, y=3..10) — warmer timber planks, fireplace, sea charts & bunk!
  */
 export function createFinCabinMap(): MapDef {
-  const width = 15;
-  const height = 13;
-  const tiles = makeInteriorShell(width, height, "wood_floor_dark", 6);
+  const width = 18;
+  const height = 14;
+  const tiles = createWallGrid(width, height);
+
+  // Room 1: Harbor Tackle Shop
+  fillRect(tiles, 1, 3, 10, 10, "wood_floor_dark");
+  // Room 2: Captain's Hearth & Chart Room (stepped south cutout!)
+  fillRect(tiles, 12, 3, 5, 8, "wood_floor");
+  fillRect(tiles, 12, 12, 6, 2, "void");
+
+  // Open 3-tile cabin archway (x=11, y=7..9)
+  fillRect(tiles, 11, 7, 1, 3, "wood_floor_dark");
+
+  // South exit doorway opening (x=5..6, y=13)
+  tiles[13][5] = "wood_floor_dark";
+  tiles[13][6] = "wood_floor_dark";
 
   const props: MapDef["props"] = [
-    // North wall sea windows, ocean-blue clock, painting & cozy cabin fireplace
+    // ==================== ROOM 1: HARBOR TACKLE SHOP ====================
     { kind: "window", tx: 3, ty: 1 },
-    { kind: "clock_wall", tx: 7, ty: 1, variant: 1 },
-    { kind: "painting", tx: 9, ty: 1 },
-    { kind: "fireplace", tx: 11, ty: 2, solid: true, solidW: 2 },
-
-    // Harbor gear, live-well barrels & tide chart
+    { kind: "clock_wall", tx: 6, ty: 1, variant: 1 },
     { kind: "barrel_fish", tx: 1, ty: 3, solid: true },
     { kind: "barrel_water", tx: 2, ty: 3, solid: true },
     { kind: "crate", tx: 3, ty: 3, solid: true },
-    { kind: "indoor_sign", tx: 5, ty: 3, solid: true },
-    { kind: "bookshelf", tx: 8, ty: 3, solid: true, solidW: 2 },
+    { kind: "indoor_sign", tx: 9, ty: 3, solid: true },
     { kind: "barrel_fish", tx: 1, ty: 6, solid: true },
     { kind: "barrel_water", tx: 1, ty: 7, solid: true },
-    { kind: "crate", tx: 2, ty: 10, solid: true },
+    { kind: "crate", tx: 2, ty: 11, solid: true },
 
-    // Dark Harbor Tackle Counter (Fisherman Fin stands behind at (6, 5)!)
+    // Dark Timber Tackle Counter (Fisherman Fin stands cleanly behind at (6, 5)!)
     { kind: "counter", tx: 4, ty: 6, variant: 2, solid: true, solidW: 2 },
     { kind: "counter", tx: 6, ty: 6, variant: 2, solid: true, solidW: 2 },
     { kind: "table_item", tx: 4, ty: 6, variant: 3 }, // hot tea mug
-    { kind: "table_item", tx: 7, ty: 6, variant: 0 }, // harbor tide logbook
+    { kind: "table_item", tx: 7, ty: 6, variant: 0 }, // tide logbook
 
-    // Cozy Coastal Living Nook
-    { kind: "rug", tx: 5, ty: 7, variant: 6 },
+    // Crisp 3x3 Ocean-Blue & Gold Rug + Teal Lamp
+    { kind: "rug", tx: 6, ty: 9, variant: 6 },
     { kind: "lamp", tx: 10, ty: 5, variant: 1, solid: true },
-    { kind: "table", tx: 11, ty: 6, solid: true, solidW: 2 },
-    { kind: "table_item", tx: 11, ty: 6, variant: 2 }, // brass candle
-    { kind: "chair", tx: 10, ty: 6, variant: 0, solid: true },
-    { kind: "bed", tx: 13, ty: 9, variant: 1, solid: true },
-    { kind: "plant", tx: 12, ty: 10, variant: 2, solid: true },
+    { kind: "doormat", tx: 5, ty: 12, variant: 6 },
 
-    // Ocean blue & gold welcome mat
-    { kind: "doormat", tx: 6, ty: 11, variant: 6 },
+    // ==================== ROOM 2: CAPTAIN'S QUARTERS ====================
+    { kind: "window", tx: 12, ty: 1 },
+    { kind: "fireplace", tx: 13, ty: 2, solid: true, solidW: 2 },
+    { kind: "painting", tx: 16, ty: 1 },
+    { kind: "bookshelf", tx: 15, ty: 3, solid: true, solidW: 2 },
+    { kind: "table", tx: 13, ty: 6, solid: true, solidW: 2 },
+    { kind: "table_item", tx: 13, ty: 6, variant: 2 }, // brass candle
+    { kind: "table_item", tx: 14, ty: 6, variant: 0 }, // sea chart
+    { kind: "chair", tx: 12, ty: 6, variant: 0, solid: true },
+    { kind: "rug_round", tx: 13, ty: 8, variant: 6 },
+    { kind: "nightstand", tx: 15, ty: 9, variant: 2, solid: true },
+    { kind: "table_lamp", tx: 15, ty: 9, variant: 1 },
+    { kind: "bed", tx: 16, ty: 9, variant: 1, solid: true },
+    { kind: "plant", tx: 12, ty: 10, variant: 2, solid: true },
   ];
 
   const npcs: MapDef["npcs"] = [
@@ -419,7 +464,7 @@ export function createFinCabinMap(): MapDef {
   const warps: MapDef["warps"] = [
     {
       id: "exit_fin_cabin",
-      rect: { x: 6, y: 11, w: 2, h: 2 },
+      rect: { x: 5, y: 12, w: 2, h: 2 },
       targetZone: "beach",
       targetTx: 25,
       targetTy: 10,
@@ -437,7 +482,7 @@ export function createFinCabinMap(): MapDef {
       tx: 6,
       ty: 5,
       radiusTiles: 3.1,
-      label: "Fisherman Fin",
+      label: "Talk to Fisherman Fin",
     },
     {
       id: "fin_barrels",
@@ -445,22 +490,22 @@ export function createFinCabinMap(): MapDef {
       tx: 1,
       ty: 6,
       radiusTiles: 2.0,
-      label: "Inspect Catch",
+      label: "Catch Barrel",
       message: "Briny barrels packed with sea kelp, bait hooks, and fresh Sunny Cove trout!",
     },
     {
       id: "fin_almanac",
       kind: "inspect",
-      tx: 8,
+      tx: 15,
       ty: 3,
       radiusTiles: 2.0,
-      label: "Tide Chart",
+      label: "Sea Almanac",
       message: "Harbor Log: Rainy days bring rare river and ocean fish closer to the surface!",
     },
     {
       id: "fin_fireplace",
       kind: "fireplace",
-      tx: 11,
+      tx: 13,
       ty: 3,
       radiusTiles: 2.0,
       label: "Toggle Hearth",
@@ -468,7 +513,7 @@ export function createFinCabinMap(): MapDef {
     {
       id: "fin_bunk",
       kind: "inspect",
-      tx: 13,
+      tx: 16,
       ty: 9,
       radiusTiles: 1.9,
       label: "Fin's Bunk",
@@ -492,70 +537,87 @@ export function createFinCabinMap(): MapDef {
     npcs,
     warps,
     interactSpots,
-    defaultSpawn: { tx: 7, ty: 10 },
+    defaultSpawn: { tx: 5, ty: 11 },
   };
 }
 
 /**
- * 4. Chloe's Bakery & Kitchen (Blossom Town East Blue Cottage across the stone river bridge)
- * Cozy brick-walled village bakery selling homemade energy foods!
+ * 4. Chloe's Bakery & Cottage (Blossom Town East Blue Cottage — 20x15, Stepped 2-Wing Bakery & Home!)
+ * - West Bakery Kitchen & Cafe Parlor (x=1..12, y=3..13) — warm brick wall, diamond kitchen tile, birch counter & rose seating
+ * - East Private Cottage Bedroom & Music Alcove (x=14..18, y=3..11) — warm diagonal cedar, recipe shelf, bed & acoustic guitar!
  */
 export function createChloeCottageMap(): MapDef {
-  const width = 16;
-  const height = 14;
-  const tiles = makeInteriorShell(width, height, "wood_floor", 7);
+  const width = 20;
+  const height = 15;
+  const tiles = createWallGrid(width, height);
 
-  // Classic checkered kitchen floor behind the bakery counter (y=3..6)
-  for (let y = 3; y <= 6; y++) {
-    for (let x = 1; x <= 14; x++) {
-      tiles[y][x] = "tile_checker";
-    }
-  }
+  // Room 1: Bakery Kitchen (y=3..6) + Cafe Parlor (y=7..13)
+  fillRect(tiles, 1, 3, 12, 4, "tile_checker");
+  fillRect(tiles, 2, 3, 2, 2, "tile_red"); // cozy brick hearth apron under twin baking ovens!
+  fillRect(tiles, 1, 7, 12, 7, "wood_floor");
+  // Room 2: East Private Bedroom & Music Alcove (stepped south cutout!)
+  fillRect(tiles, 14, 3, 5, 9, "wood_diag");
+  fillRect(tiles, 14, 13, 6, 2, "void");
+
+  // Open 3-tile cottage archway (x=13, y=8..10)
+  fillRect(tiles, 13, 8, 1, 3, "wood_floor");
+
+  // South exit doorway opening (x=6..7, y=14)
+  tiles[14][6] = "wood_floor";
+  tiles[14][7] = "wood_floor";
 
   const props: MapDef["props"] = [
-    // Warm brick north wall: windows, hanging copper pans, bakery clock & art!
+    // ==================== ROOM 1: BAKERY KITCHEN & CAFE ====================
     { kind: "window", tx: 3, ty: 1 },
-    { kind: "pot_rack", tx: 6, ty: 1 },
-    { kind: "clock_wall", tx: 8, ty: 1, variant: 0 },
-    { kind: "pot_rack", tx: 10, ty: 1 },
-    { kind: "window", tx: 12, ty: 1 },
-    { kind: "painting", tx: 14, ty: 1 },
+    { kind: "pot_rack", tx: 5, ty: 1 },
+    { kind: "clock_wall", tx: 7, ty: 1, variant: 0 },
+    { kind: "pot_rack", tx: 9, ty: 1 },
+    { kind: "window", tx: 11, ty: 1 },
 
-    // North Bakery Kitchen line: fridge, twin glowing baking ovens, rose sink, cider keg & cookbook shelf!
+    // North Bakery Line (clean brick & tile behind Chef Chloe at x=6..8!)
     { kind: "fridge", tx: 1, ty: 3, solid: true },
     { kind: "stove", tx: 2, ty: 3, variant: 0, solid: true },
     { kind: "stove", tx: 3, ty: 3, variant: 0, solid: true },
     { kind: "sink", tx: 4, ty: 3, variant: 2, solid: true },
     { kind: "keg", tx: 10, ty: 3, solid: true },
     { kind: "barrel_produce", tx: 11, ty: 3, solid: true },
-    { kind: "bookshelf", tx: 13, ty: 3, solid: true, solidW: 2 },
 
-    // Birch Bakery Display Counter (Chef Chloe stands behind at (6, 5)!)
+    // Birch Bakery Display Counter (Chef Chloe stands cleanly centered at (7, 5)!)
     { kind: "counter", tx: 4, ty: 6, variant: 1, solid: true, solidW: 2 },
     { kind: "counter", tx: 6, ty: 6, variant: 1, solid: true, solidW: 2 },
     { kind: "counter", tx: 8, ty: 6, variant: 1, solid: true, solidW: 2 },
-    { kind: "table_item", tx: 4, ty: 6, variant: 4 }, // berry jam jar
-    { kind: "table_item", tx: 7, ty: 6, variant: 5 }, // wild honey jar
-    { kind: "table_item", tx: 9, ty: 6, variant: 1 }, // warm spiced cider pot
+    { kind: "table_item", tx: 4, ty: 6, variant: 4 }, // berry jam
+    { kind: "table_item", tx: 6, ty: 6, variant: 5 }, // wild honey
+    { kind: "table_item", tx: 9, ty: 6, variant: 1 }, // spiced cider pot
+    { kind: "lamp", tx: 11, ty: 5, variant: 3, solid: true },
 
-    // Cozy Village Cafe Seating Lounge (rose rug, two cafe tables, acoustic guitar & flowers!)
-    { kind: "rug", tx: 6, ty: 8, variant: 3 },
-    { kind: "lamp", tx: 10, ty: 5, variant: 3, solid: true },
+    // Cafe Parlor Seating + Native 3x3 Soft Rose Rug
+    { kind: "rug", tx: 6, ty: 10, variant: 3 },
     { kind: "table", tx: 2, ty: 9, solid: true, solidW: 2 },
     { kind: "table_item", tx: 2, ty: 9, variant: 3 },
     { kind: "table_item", tx: 3, ty: 9, variant: 2 },
     { kind: "chair", tx: 1, ty: 9, variant: 0, solid: true },
     { kind: "chair", tx: 4, ty: 9, variant: 1, solid: true },
-    { kind: "table", tx: 11, ty: 9, solid: true, solidW: 2 },
-    { kind: "table_item", tx: 12, ty: 9, variant: 4 },
-    { kind: "chair", tx: 10, ty: 9, variant: 0, solid: true },
-    { kind: "chair", tx: 13, ty: 9, variant: 1, solid: true },
-    { kind: "guitar", tx: 14, ty: 7, solid: true },
-    { kind: "flower_barrel", tx: 1, ty: 11, variant: 3, solid: true },
-    { kind: "plant", tx: 14, ty: 11, variant: 1, solid: true },
+    { kind: "table", tx: 10, ty: 9, solid: true, solidW: 2 },
+    { kind: "table_item", tx: 11, ty: 9, variant: 4 },
+    { kind: "chair", tx: 9, ty: 9, variant: 0, solid: true },
+    { kind: "chair", tx: 12, ty: 9, variant: 1, solid: true },
+    { kind: "flower_barrel", tx: 1, ty: 12, variant: 3, solid: true },
+    { kind: "flower_barrel", tx: 12, ty: 12, variant: 2, solid: true },
+    { kind: "doormat", tx: 6, ty: 13, variant: 3 },
 
-    // Rose welcome mat
-    { kind: "doormat", tx: 7, ty: 12, variant: 3 },
+    // ==================== ROOM 2: PRIVATE COTTAGE BEDROOM ====================
+    { kind: "painting", tx: 15, ty: 1 },
+    { kind: "window", tx: 17, ty: 1 },
+    { kind: "bookshelf", tx: 14, ty: 3, solid: true, solidW: 2 },
+    { kind: "wardrobe", tx: 17, ty: 3, variant: 1, solid: true, solidW: 2 },
+    { kind: "nightstand", tx: 17, ty: 6, variant: 1, solid: true },
+    { kind: "table_lamp", tx: 17, ty: 6, variant: 3 },
+    { kind: "bed", tx: 18, ty: 6, variant: 3, solid: true },
+    { kind: "rug_round", tx: 15, ty: 8, variant: 3 },
+    { kind: "guitar", tx: 18, ty: 10, solid: true },
+    { kind: "lamp", tx: 14, ty: 11, variant: 3, solid: true },
+    { kind: "plant", tx: 17, ty: 11, variant: 1, solid: true },
   ];
 
   const npcs: MapDef["npcs"] = [
@@ -564,7 +626,7 @@ export function createChloeCottageMap(): MapDef {
       name: "Chef Chloe",
       role: "bakery",
       textureKey: "npc_chef_chloe",
-      tx: 6,
+      tx: 7,
       ty: 5,
       greeting: "Fresh from the oven! Grab homemade meals to keep your energy full on the farm.",
     },
@@ -573,7 +635,7 @@ export function createChloeCottageMap(): MapDef {
   const warps: MapDef["warps"] = [
     {
       id: "exit_chloe_cottage",
-      rect: { x: 7, y: 12, w: 2, h: 2 },
+      rect: { x: 6, y: 13, w: 2, h: 2 },
       targetZone: "town",
       targetTx: 37,
       targetTy: 13,
@@ -588,10 +650,10 @@ export function createChloeCottageMap(): MapDef {
       id: "shop_chloe",
       kind: "npc",
       npcId: "npc_chef_chloe",
-      tx: 6,
+      tx: 7,
       ty: 5,
       radiusTiles: 3.1,
-      label: "Chef Chloe",
+      label: "Talk to Chef Chloe",
     },
     {
       id: "chloe_oven",
@@ -599,13 +661,13 @@ export function createChloeCottageMap(): MapDef {
       tx: 2,
       ty: 3,
       radiusTiles: 2.0,
-      label: "Smell Oven",
+      label: "Baking Oven",
       message: "Mmm! The warm scent of honey biscuits, roasted apples, and melted cheese fills the room.",
     },
     {
       id: "chloe_recipes",
       kind: "inspect",
-      tx: 13,
+      tx: 14,
       ty: 3,
       radiusTiles: 2.0,
       label: "Recipe Book",
@@ -623,11 +685,20 @@ export function createChloeCottageMap(): MapDef {
     {
       id: "chloe_guitar",
       kind: "guitar",
-      tx: 14,
-      ty: 7,
+      tx: 18,
+      ty: 10,
       radiusTiles: 1.9,
       label: "Strum Guitar",
-      message: "You strum a gentle acoustic chord—it rings warmly through Chloe's kitchen!",
+      message: "You strum a gentle acoustic chord—it rings warmly through Chloe's cottage!",
+    },
+    {
+      id: "chloe_bed",
+      kind: "inspect",
+      tx: 18,
+      ty: 6,
+      radiusTiles: 1.9,
+      label: "Chloe's Bed",
+      message: "A cozy quilt dusted with the faint aroma of cinnamon and vanilla.",
     },
   ];
 
@@ -647,64 +718,75 @@ export function createChloeCottageMap(): MapDef {
     npcs,
     warps,
     interactSpots,
-    defaultSpawn: { tx: 7, ty: 11 },
+    defaultSpawn: { tx: 6, ty: 12 },
   };
 }
 
 /**
- * 5. Blossom Library & Study (Blossom Town SW Stone Cottage)
- * Cozy public study & music parlor with readable valley lore, grandfather clock, piano & guitar!
+ * 5. Blossom Library & Music Conservatory (Blossom Town SW Stone Cottage — 19x14, Stepped 2-Room Hall!)
+ * - West Main Reading Hall (x=1..11, y=3..12) — warm parquet, crimson hearth apron, bookshelves & study desks
+ * - East Music Conservatory & Archives (x=13..17, y=3..10) — diagonal cedar, upright piano, acoustic guitar & rare tomes!
  */
 export function createVillageStudyMap(): MapDef {
-  const width = 15;
-  const height = 13;
-  const tiles = makeInteriorShell(width, height, "wood_floor_dark", 6);
+  const width = 19;
+  const height = 14;
+  const tiles = createWallGrid(width, height);
 
-  // Warm crimson hearth tile apron right in front of the fireplace (x=6..8, y=3..4)
-  for (let y = 3; y <= 4; y++) {
-    for (let x = 6; x <= 8; x++) {
-      tiles[y][x] = "tile_red";
-    }
-  }
+  // Room 1: Main Reading Hall
+  fillRect(tiles, 1, 3, 11, 10, "wood_parquet");
+  fillRect(tiles, 5, 3, 3, 2, "tile_red"); // crimson hearth apron
+  // Room 2: East Music Conservatory & Archives (stepped south cutout!)
+  fillRect(tiles, 13, 3, 5, 8, "wood_diag");
+  fillRect(tiles, 13, 12, 6, 2, "void");
+
+  // Open 3-tile library archway (x=12, y=7..9)
+  fillRect(tiles, 12, 7, 1, 3, "wood_parquet");
+
+  // South exit doorway opening (x=5..6, y=13)
+  tiles[13][5] = "wood_parquet";
+  tiles[13][6] = "wood_parquet";
 
   const props: MapDef["props"] = [
-    // North wall hearth, sunlit windows & painting
+    // ==================== ROOM 1: MAIN READING HALL ====================
     { kind: "window", tx: 3, ty: 1 },
-    { kind: "fireplace", tx: 6, ty: 2, solid: true, solidW: 2 },
-    { kind: "painting", tx: 9, ty: 1 },
+    { kind: "fireplace", tx: 5, ty: 2, solid: true, solidW: 2 },
+    { kind: "painting", tx: 8, ty: 1 },
     { kind: "window", tx: 11, ty: 1 },
 
-    // Grand library bookshelves & Grandfather Clock
     { kind: "bookshelf", tx: 1, ty: 3, solid: true, solidW: 2 },
     { kind: "clock_tall", tx: 4, ty: 3, solid: true },
-    { kind: "bookshelf", tx: 9, ty: 3, solid: true, solidW: 2 },
-    { kind: "bookshelf", tx: 12, ty: 3, solid: true, solidW: 2 },
+    { kind: "bookshelf", tx: 8, ty: 3, solid: true, solidW: 2 },
+    { kind: "cabinet", tx: 10, ty: 3, variant: 0, solid: true },
 
-    // Study Desk, Honey Gold Rug, Upright Piano & Acoustic Guitar!
-    { kind: "rug", tx: 5, ty: 6, variant: 4 },
-    { kind: "desk", tx: 2, ty: 6, variant: 1, solid: true, solidW: 2 },
-    { kind: "table_item", tx: 2, ty: 6, variant: 0 }, // open chronicle
-    { kind: "table_item", tx: 3, ty: 6, variant: 2 }, // brass reading candle
-    { kind: "stool", tx: 2, ty: 7, solid: true },
-    { kind: "piano", tx: 10, ty: 6, solid: true, solidW: 2 },
-    { kind: "guitar", tx: 13, ty: 6, solid: true },
+    { kind: "rug", tx: 6, ty: 8, variant: 4 },
+    { kind: "desk", tx: 2, ty: 7, variant: 1, solid: true, solidW: 2 },
+    { kind: "table_item", tx: 2, ty: 7, variant: 0 }, // open chronicle
+    { kind: "table_item", tx: 3, ty: 7, variant: 2 }, // brass candle
+    { kind: "stool", tx: 2, ty: 8, solid: true },
+    { kind: "desk", tx: 9, ty: 7, variant: 0, solid: true, solidW: 2 },
+    { kind: "table_item", tx: 9, ty: 7, variant: 2 }, // reading candle
+    { kind: "stool", tx: 10, ty: 8, solid: true },
+    { kind: "lamp", tx: 1, ty: 10, variant: 2, solid: true },
+    { kind: "plant", tx: 1, ty: 11, variant: 0, solid: true },
+    { kind: "indoor_bench", tx: 8, ty: 11, solid: true, solidW: 2 },
+    { kind: "doormat", tx: 5, ty: 12, variant: 4 },
 
-    // Warm reading lamps, benches & corner plants
-    { kind: "lamp", tx: 1, ty: 9, variant: 2, solid: true },
-    { kind: "lamp", tx: 13, ty: 9, variant: 0, solid: true },
-    { kind: "indoor_bench", tx: 3, ty: 9, solid: true, solidW: 2 },
-    { kind: "indoor_bench", tx: 10, ty: 9, solid: true, solidW: 2 },
-    { kind: "plant", tx: 1, ty: 10, variant: 0, solid: true },
-    { kind: "plant", tx: 13, ty: 10, variant: 2, solid: true },
-
-    // Gold welcome mat
-    { kind: "doormat", tx: 6, ty: 11, variant: 4 },
+    // ==================== ROOM 2: MUSIC CONSERVATORY & ARCHIVES ====================
+    { kind: "window", tx: 15, ty: 1 },
+    { kind: "bookshelf", tx: 13, ty: 3, solid: true, solidW: 2 },
+    { kind: "cabinet", tx: 17, ty: 3, variant: 0, solid: true },
+    { kind: "piano", tx: 14, ty: 6, solid: true, solidW: 2 },
+    { kind: "guitar", tx: 17, ty: 6, solid: true },
+    { kind: "rug_round", tx: 15, ty: 8, variant: 4 },
+    { kind: "indoor_bench", tx: 14, ty: 10, solid: true, solidW: 2 },
+    { kind: "lamp", tx: 13, ty: 10, variant: 0, solid: true },
+    { kind: "plant", tx: 17, ty: 10, variant: 2, solid: true },
   ];
 
   const warps: MapDef["warps"] = [
     {
       id: "exit_village_study",
-      rect: { x: 6, y: 11, w: 2, h: 2 },
+      rect: { x: 5, y: 12, w: 2, h: 2 },
       targetZone: "town",
       targetTx: 5,
       targetTy: 30,
@@ -730,12 +812,12 @@ export function createVillageStudyMap(): MapDef {
       tx: 4,
       ty: 3,
       radiusTiles: 1.9,
-      label: "Check Clock",
+      label: "Grandfather Clock",
     },
     {
       id: "study_fireplace",
       kind: "fireplace",
-      tx: 6,
+      tx: 5,
       ty: 3,
       radiusTiles: 2.0,
       label: "Toggle Hearth",
@@ -743,7 +825,7 @@ export function createVillageStudyMap(): MapDef {
     {
       id: "study_fishing",
       kind: "inspect",
-      tx: 9,
+      tx: 8,
       ty: 3,
       radiusTiles: 2.0,
       label: "Fishing Tome",
@@ -752,7 +834,7 @@ export function createVillageStudyMap(): MapDef {
     {
       id: "study_history",
       kind: "inspect",
-      tx: 12,
+      tx: 13,
       ty: 3,
       radiusTiles: 2.0,
       label: "Valley History",
@@ -761,16 +843,16 @@ export function createVillageStudyMap(): MapDef {
     {
       id: "study_piano",
       kind: "piano",
-      tx: 10,
+      tx: 14,
       ty: 6,
       radiusTiles: 2.0,
       label: "Play Piano",
-      message: "Clear piano notes echo softly off the quiet library walls!",
+      message: "Clear piano notes echo softly through the conservatory!",
     },
     {
       id: "study_guitar",
       kind: "guitar",
-      tx: 13,
+      tx: 17,
       ty: 6,
       radiusTiles: 1.9,
       label: "Strum Guitar",
@@ -794,6 +876,6 @@ export function createVillageStudyMap(): MapDef {
     npcs: [],
     warps,
     interactSpots,
-    defaultSpawn: { tx: 7, ty: 10 },
+    defaultSpawn: { tx: 5, ty: 11 },
   };
 }

@@ -46,6 +46,7 @@ async function bootstrap(): Promise<void> {
   net.onOpenShop = (info) => hud.openShop(info);
   net.onShippingBinState = (payload) => hud.openShippingBin(payload);
   net.onOpenMailbox = (payload) => hud.openMailbox(payload);
+  net.onInspectNote = (note) => hud.openNote(note);
   net.onSaveExport = (data) => hud.downloadExportedSave(data);
   net.onDisconnected = () => {
     hud.showToast("Disconnected from farm server. Refresh to reconnect!", "error");
@@ -64,6 +65,7 @@ async function bootstrap(): Promise<void> {
             net,
             hudRoot,
             onHudRefresh: () => hud.scheduleRefresh(),
+            onContextPrompt: (prompt: { key: string; label: string } | null) => hud.setContextPrompt(prompt),
             onDaySummaryUi: (payload: any) => hud.openDaySummary(payload),
             onDayStartedUi: () => {
               hud.closeDaySummary();
