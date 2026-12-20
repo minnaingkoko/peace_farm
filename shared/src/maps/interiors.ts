@@ -58,10 +58,10 @@ export function createBobShopMap(): MapDef {
   ];
 
   const props: MapDef["props"] = [
-    // ==================== ROOM 1: GENERAL STORE ====================
-    { kind: "window", tx: 3, ty: 1 },
-    { kind: "clock_wall", tx: 6, ty: 1, variant: 2 },
-    { kind: "window", tx: 9, ty: 1 },
+    // ==================== ROOM 1: GENERAL STORE (exact symmetry on x=6..7 centerline!) ====================
+    { kind: "window", tx: 3, ty: 1, offsetX: 8 },
+    { kind: "clock_wall", tx: 6, ty: 1, variant: 2, offsetX: 8 },
+    { kind: "window", tx: 9, ty: 1, offsetX: 8 },
     { kind: "bookshelf", tx: 1, ty: 3, solid: true, solidW: 2 },
     { kind: "indoor_sign", tx: 3, ty: 3, solid: true },
     { kind: "bookshelf", tx: 10, ty: 3, solid: true, solidW: 2 },
@@ -74,8 +74,8 @@ export function createBobShopMap(): MapDef {
     { kind: "table_item", tx: 7, ty: 6, variant: 0 },
     { kind: "table_item", tx: 9, ty: 6, variant: 2 },
 
-    // Store Aisles & Native 3x3 Sage Green Rug
-    { kind: "rug", tx: 6, ty: 10, variant: 2 },
+    // Store Aisles & Warm Honey Gold Rug (centered dead-on with Counter & Doormat!)
+    { kind: "rug", tx: 6, ty: 10, variant: 4, offsetX: 8 },
     { kind: "barrel_produce", tx: 2, ty: 8, solid: true },
     { kind: "barrel_produce", tx: 2, ty: 9, solid: true },
     { kind: "keg", tx: 2, ty: 10, solid: true },
@@ -84,7 +84,7 @@ export function createBobShopMap(): MapDef {
     { kind: "lamp", tx: 10, ty: 8, variant: 2, solid: true },
     { kind: "plant", tx: 1, ty: 12, variant: 0, solid: true },
     { kind: "flower_barrel", tx: 10, ty: 12, variant: 1, solid: true },
-    { kind: "doormat", tx: 6, ty: 13, variant: 2 },
+    { kind: "doormat", tx: 6, ty: 13, variant: 4 },
 
     // ==================== ROOM 2: NE PRIVATE KITCHEN & BEDROOM ====================
     { kind: "window", tx: 13, ty: 1 },
@@ -96,12 +96,12 @@ export function createBobShopMap(): MapDef {
     { kind: "nightstand", tx: 17, ty: 4, variant: 0, solid: true },
     { kind: "table_lamp", tx: 17, ty: 4, variant: 0 },
     { kind: "bed", tx: 18, ty: 4, variant: 2, solid: true },
-    { kind: "rug_oval", tx: 15, ty: 5, variant: 7 },
+    { kind: "rug_oval", tx: 15, ty: 5, variant: 7, offsetX: 8 },
 
     // ==================== ROOM 3: SE FAMILY LIVING PARLOR ====================
     { kind: "painting", tx: 15, ty: 8 }, // hung cleanly on the plaster partition wall beside Piano!
     { kind: "piano", tx: 13, ty: 9, solid: true, solidW: 2 },
-    { kind: "rug", tx: 15, ty: 11, variant: 7 },
+    { kind: "rug", tx: 14, ty: 11, variant: 7, offsetX: 8 },
     { kind: "sofa", tx: 14, ty: 13, solid: true, solidW: 2 },
     { kind: "lamp", tx: 12, ty: 13, variant: 0, solid: true },
     { kind: "plant", tx: 18, ty: 12, variant: 2, solid: true },
@@ -252,7 +252,7 @@ export function createJackForgeMap(): MapDef {
 
   const props: MapDef["props"] = [
     // ==================== ROOM 1: SMELTING FORGE & COUNTER ====================
-    { kind: "clock_wall", tx: 8, ty: 1, variant: 0 },
+    { kind: "clock_wall", tx: 7, ty: 1, variant: 0, offsetX: 8 },
     { kind: "furnace", tx: 2, ty: 3, solid: true },
     { kind: "furnace", tx: 4, ty: 3, solid: true },
     { kind: "anvil", tx: 3, ty: 5, solid: true },
@@ -278,12 +278,12 @@ export function createJackForgeMap(): MapDef {
     { kind: "table_lamp", tx: 15, ty: 4, variant: 3 },
     { kind: "bed", tx: 16, ty: 4, variant: 0, solid: true },
 
-    // Study & Ranch Blueprint Desk (wide open walkway through doorway y=8..10!)
-    { kind: "rug", tx: 14, ty: 9, variant: 5 },
-    { kind: "desk", tx: 13, ty: 7, variant: 1, solid: true, solidW: 2 },
-    { kind: "table_item", tx: 13, ty: 7, variant: 0 },
-    { kind: "stool", tx: 13, ty: 8, solid: true },
-    { kind: "lamp", tx: 16, ty: 8, variant: 3, solid: true },
+    // Study & Ranch Blueprint Desk (desk, stool, burgundy rug & bench all aligned cleanly on x=13..14!)
+    { kind: "desk", tx: 13, ty: 6, variant: 1, solid: true, solidW: 2 },
+    { kind: "table_item", tx: 13, ty: 6, variant: 0 },
+    { kind: "stool", tx: 13, ty: 7, solid: true },
+    { kind: "rug", tx: 13, ty: 9, variant: 5, offsetX: 8 },
+    { kind: "lamp", tx: 16, ty: 9, variant: 3, solid: true },
     { kind: "indoor_bench", tx: 13, ty: 11, solid: true, solidW: 2 },
     { kind: "plant", tx: 16, ty: 11, variant: 0, solid: true },
   ];
@@ -354,7 +354,7 @@ export function createJackForgeMap(): MapDef {
       id: "jack_desk",
       kind: "inspect",
       tx: 13,
-      ty: 7,
+      ty: 6,
       radiusTiles: 2.0,
       label: "Ranch Ledger",
       message: "Jack's Livestock Notes: Feed hay at the pasture trough and ring your Farm Bell to gather animals!",
@@ -424,7 +424,7 @@ export function createFinCabinMap(): MapDef {
 
   const thinWalls: MapDef["thinWalls"] = [
     { x: 10, y: 1, len: 5 }, // y=1..5
-    { x: 10, y: 9, len: 2 }, // y=9..10 (wide 3-tile doorway at y=6..8!)
+    { x: 10, y: 9, len: 3 }, // y=9..11 (connects cleanly through stepped corner to south wall!)
   ];
 
   const roomThemes: MapDef["roomThemes"] = [
@@ -433,9 +433,9 @@ export function createFinCabinMap(): MapDef {
   ];
 
   const props: MapDef["props"] = [
-    // ==================== ROOM 1: HARBOR TACKLE SHOP ====================
+    // ==================== ROOM 1: HARBOR TACKLE SHOP (aligned on x=5..6 centerline!) ====================
     { kind: "window", tx: 3, ty: 1 },
-    { kind: "clock_wall", tx: 6, ty: 1, variant: 1 },
+    { kind: "clock_wall", tx: 5, ty: 1, variant: 1, offsetX: 8 },
     { kind: "barrel_fish", tx: 1, ty: 3, solid: true },
     { kind: "barrel_water", tx: 2, ty: 3, solid: true },
     { kind: "crate", tx: 3, ty: 3, solid: true },
@@ -450,8 +450,8 @@ export function createFinCabinMap(): MapDef {
     { kind: "table_item", tx: 4, ty: 6, variant: 3 },
     { kind: "table_item", tx: 7, ty: 6, variant: 0 },
 
-    // Crisp 3x3 Ocean-Blue & Gold Rug + Teal Lamp
-    { kind: "rug", tx: 5, ty: 9, variant: 6 },
+    // Crisp 3x3 Ocean-Blue & Gold Rug (centered dead-on with Counter & Doormat!)
+    { kind: "rug", tx: 5, ty: 9, variant: 6, offsetX: 8 },
     { kind: "lamp", tx: 9, ty: 5, variant: 1, solid: true },
     { kind: "doormat", tx: 5, ty: 11, variant: 6 },
 
@@ -566,52 +566,52 @@ export function createFinCabinMap(): MapDef {
 }
 
 /**
- * 4. Chloe's Bakery & Cottage (Blossom Town East Blue Cottage — 18x14, Brick Bakery + Plaster Bedroom!)
- * - West Bakery Kitchen & Cafe Lounge (x=1..11, y=3..12) — red brick walls, diamond kitchen floor, rose seating
- * - Sleek 6px Stardew thin vertical divider at x=12 (open 3-tile cottage doorway y=7..9!)
- * - East Private Cottage Bedroom (x=12..16, y=3..11, stepped cutout) — cream plaster walls & cedar planks!
+ * 4. Chloe's Bakery & Cottage (Blossom Town East Blue Cottage — 19x14, Brick Bakery + Plaster Bedroom!)
+ * - West Bakery Kitchen & Cafe Lounge (x=1..12, y=3..12) — exact mirror symmetry on x=6..7 doorway centerline!
+ * - Sleek 6px Stardew thin vertical divider at x=13 (open 3-tile cottage doorway y=7..9!)
+ * - East Private Cottage Bedroom (x=13..17, y=3..11, stepped cutout) — cream plaster walls & cedar planks!
  */
 export function createChloeCottageMap(): MapDef {
-  const width = 18;
+  const width = 19;
   const height = 14;
   const tiles = createWallGrid(width, height);
 
   // Room 1: Bakery Kitchen (y=3..6) + Cafe Parlor (y=7..12)
-  fillRect(tiles, 1, 3, 11, 4, "tile_checker");
+  fillRect(tiles, 1, 3, 12, 4, "tile_checker");
   fillRect(tiles, 2, 3, 2, 2, "tile_red");
-  fillRect(tiles, 1, 7, 11, 6, "wood_floor");
+  fillRect(tiles, 1, 7, 12, 6, "wood_floor");
   // Room 2: East Private Bedroom & Music Alcove (stepped south cutout!)
-  fillRect(tiles, 12, 3, 5, 9, "wood_diag");
-  fillRect(tiles, 13, 13, 5, 1, "void");
+  fillRect(tiles, 13, 3, 5, 9, "wood_diag");
+  fillRect(tiles, 14, 13, 5, 1, "void");
 
   // South exit doorway opening (x=6..7, y=13)
   tiles[13][6] = "wood_floor";
   tiles[13][7] = "wood_floor";
 
   const thinWalls: MapDef["thinWalls"] = [
-    { x: 12, y: 1, len: 6 }, // y=1..6
-    { x: 12, y: 10, len: 2 }, // y=10..11 (wide 3-tile doorway at y=7..9!)
+    { x: 13, y: 1, len: 6 }, // y=1..6
+    { x: 13, y: 10, len: 3 }, // y=10..12 (connects cleanly through stepped corner to south wall!)
   ];
 
   const roomThemes: MapDef["roomThemes"] = [
-    { x: 1, y: 1, w: 11, h: 2, theme: "brick" },
-    { x: 12, y: 1, w: 5, h: 2, theme: "plaster" },
+    { x: 1, y: 1, w: 12, h: 2, theme: "brick" },
+    { x: 13, y: 1, w: 5, h: 2, theme: "plaster" },
   ];
 
   const props: MapDef["props"] = [
-    // ==================== ROOM 1: BAKERY KITCHEN & CAFE ====================
-    { kind: "window", tx: 3, ty: 1 },
+    // ==================== ROOM 1: BAKERY KITCHEN & CAFE (exact symmetry on x=6..7!) ====================
+    { kind: "window", tx: 3, ty: 1, offsetX: 8 },
     { kind: "pot_rack", tx: 5, ty: 1 },
-    { kind: "clock_wall", tx: 7, ty: 1, variant: 0 },
-    { kind: "pot_rack", tx: 9, ty: 1 },
-    { kind: "window", tx: 11, ty: 1 },
+    { kind: "clock_wall", tx: 6, ty: 1, variant: 0, offsetX: 8 },
+    { kind: "pot_rack", tx: 8, ty: 1 },
+    { kind: "window", tx: 9, ty: 1, offsetX: 8 },
 
     { kind: "fridge", tx: 1, ty: 3, solid: true },
     { kind: "stove", tx: 2, ty: 3, variant: 0, solid: true },
     { kind: "stove", tx: 3, ty: 3, variant: 0, solid: true },
     { kind: "sink", tx: 4, ty: 3, variant: 2, solid: true },
-    { kind: "keg", tx: 9, ty: 3, solid: true },
-    { kind: "barrel_produce", tx: 10, ty: 3, solid: true },
+    { kind: "keg", tx: 10, ty: 3, solid: true },
+    { kind: "barrel_produce", tx: 11, ty: 3, solid: true },
 
     // Birch Bakery Display Counter (Chef Chloe stands cleanly centered at (6, 5)!)
     { kind: "counter", tx: 4, ty: 6, variant: 1, solid: true, solidW: 2 },
@@ -620,35 +620,35 @@ export function createChloeCottageMap(): MapDef {
     { kind: "table_item", tx: 4, ty: 6, variant: 4 },
     { kind: "table_item", tx: 6, ty: 6, variant: 5 },
     { kind: "table_item", tx: 9, ty: 6, variant: 1 },
-    { kind: "lamp", tx: 11, ty: 5, variant: 3, solid: true },
+    { kind: "lamp", tx: 12, ty: 5, variant: 3, solid: true },
 
-    // Cafe Parlor Seating + Native 3x3 Soft Rose Rug (keeping y=7..9 walkway completely open!)
-    { kind: "rug", tx: 6, ty: 10, variant: 3 },
+    // Symmetric Cafe Parlor Seating + Rose Rug (dead center on x=6..7 with symmetric 8px clearance to BOTH tables!)
+    { kind: "rug", tx: 6, ty: 9, variant: 3, offsetX: 8 },
     { kind: "table", tx: 2, ty: 10, solid: true, solidW: 2 },
     { kind: "table_item", tx: 2, ty: 10, variant: 3 },
     { kind: "table_item", tx: 3, ty: 10, variant: 2 },
     { kind: "chair", tx: 1, ty: 10, variant: 0, solid: true },
     { kind: "chair", tx: 4, ty: 10, variant: 1, solid: true },
-    { kind: "table", tx: 9, ty: 10, solid: true, solidW: 2 },
-    { kind: "table_item", tx: 10, ty: 10, variant: 4 },
-    { kind: "chair", tx: 8, ty: 10, variant: 0, solid: true },
-    { kind: "chair", tx: 11, ty: 10, variant: 1, solid: true },
+    { kind: "table", tx: 10, ty: 10, solid: true, solidW: 2 },
+    { kind: "table_item", tx: 11, ty: 10, variant: 4 },
+    { kind: "chair", tx: 9, ty: 10, variant: 0, solid: true },
+    { kind: "chair", tx: 12, ty: 10, variant: 1, solid: true },
     { kind: "flower_barrel", tx: 1, ty: 12, variant: 3, solid: true },
-    { kind: "flower_barrel", tx: 11, ty: 12, variant: 2, solid: true },
+    { kind: "flower_barrel", tx: 12, ty: 12, variant: 2, solid: true },
     { kind: "doormat", tx: 6, ty: 12, variant: 3 },
 
     // ==================== ROOM 2: PRIVATE COTTAGE BEDROOM ====================
-    { kind: "painting", tx: 13, ty: 1 },
-    { kind: "window", tx: 14, ty: 1 },
-    { kind: "bookshelf", tx: 12, ty: 3, solid: true, solidW: 2 },
-    { kind: "wardrobe", tx: 15, ty: 3, variant: 1, solid: true, solidW: 2 },
-    { kind: "nightstand", tx: 15, ty: 6, variant: 1, solid: true },
-    { kind: "table_lamp", tx: 15, ty: 6, variant: 3 },
-    { kind: "bed", tx: 16, ty: 6, variant: 3, solid: true },
-    { kind: "rug_round", tx: 13, ty: 7, variant: 3 },
-    { kind: "guitar", tx: 16, ty: 10, solid: true },
-    { kind: "lamp", tx: 12, ty: 10, variant: 3, solid: true },
-    { kind: "plant", tx: 14, ty: 10, variant: 1, solid: true },
+    { kind: "painting", tx: 14, ty: 1 },
+    { kind: "window", tx: 15, ty: 1 },
+    { kind: "bookshelf", tx: 13, ty: 3, solid: true, solidW: 2 },
+    { kind: "wardrobe", tx: 16, ty: 3, variant: 1, solid: true, solidW: 2 },
+    { kind: "nightstand", tx: 16, ty: 6, variant: 1, solid: true },
+    { kind: "table_lamp", tx: 16, ty: 6, variant: 3 },
+    { kind: "bed", tx: 17, ty: 6, variant: 3, solid: true },
+    { kind: "rug_round", tx: 14, ty: 7, variant: 3 },
+    { kind: "guitar", tx: 17, ty: 10, solid: true },
+    { kind: "lamp", tx: 13, ty: 10, variant: 3, solid: true },
+    { kind: "plant", tx: 15, ty: 10, variant: 1, solid: true },
   ];
 
   const npcs: MapDef["npcs"] = [
@@ -698,7 +698,7 @@ export function createChloeCottageMap(): MapDef {
     {
       id: "chloe_recipes",
       kind: "inspect",
-      tx: 12,
+      tx: 13,
       ty: 3,
       radiusTiles: 2.0,
       label: "Recipe Book",
@@ -707,7 +707,7 @@ export function createChloeCottageMap(): MapDef {
     {
       id: "chloe_cider",
       kind: "inspect",
-      tx: 9,
+      tx: 10,
       ty: 3,
       radiusTiles: 2.0,
       label: "Cider Keg",
@@ -716,7 +716,7 @@ export function createChloeCottageMap(): MapDef {
     {
       id: "chloe_guitar",
       kind: "guitar",
-      tx: 16,
+      tx: 17,
       ty: 10,
       radiusTiles: 1.9,
       label: "Strum Guitar",
@@ -725,7 +725,7 @@ export function createChloeCottageMap(): MapDef {
     {
       id: "chloe_bed",
       kind: "inspect",
-      tx: 16,
+      tx: 17,
       ty: 6,
       radiusTiles: 1.9,
       label: "Chloe's Bed",
@@ -766,9 +766,9 @@ export function createVillageStudyMap(): MapDef {
   const height = 13;
   const tiles = createWallGrid(width, height);
 
-  // Room 1: Main Reading Hall
+  // Room 1: Main Reading Hall (symmetric crimson hearth apron x=4..7 centered on x=5..6!)
   fillRect(tiles, 1, 3, 10, 9, "wood_parquet");
-  fillRect(tiles, 5, 3, 3, 2, "tile_red");
+  fillRect(tiles, 4, 3, 4, 2, "tile_red");
   // Room 2: East Music Conservatory & Archives (stepped south cutout!)
   fillRect(tiles, 11, 3, 5, 8, "wood_diag");
   fillRect(tiles, 12, 12, 5, 1, "void");
@@ -779,7 +779,7 @@ export function createVillageStudyMap(): MapDef {
 
   const thinWalls: MapDef["thinWalls"] = [
     { x: 11, y: 1, len: 5 }, // y=1..5
-    { x: 11, y: 9, len: 2 }, // y=9..10 (wide 3-tile archway at y=6..8!)
+    { x: 11, y: 9, len: 3 }, // y=9..11 (connects cleanly through stepped corner to south wall!)
   ];
 
   const roomThemes: MapDef["roomThemes"] = [
@@ -788,17 +788,16 @@ export function createVillageStudyMap(): MapDef {
   ];
 
   const props: MapDef["props"] = [
-    // ==================== ROOM 1: MAIN READING HALL ====================
+    // ==================== ROOM 1: MAIN READING HALL (100% mirror symmetry on x=5..6!) ====================
     { kind: "window", tx: 3, ty: 1 },
     { kind: "fireplace", tx: 5, ty: 2, solid: true, solidW: 2 },
-    { kind: "painting", tx: 8, ty: 1 },
-    { kind: "window", tx: 10, ty: 1 },
+    { kind: "window", tx: 8, ty: 1 },
 
     { kind: "bookshelf", tx: 1, ty: 3, solid: true, solidW: 2 },
-    { kind: "clock_tall", tx: 4, ty: 3, solid: true },
-    { kind: "bookshelf", tx: 8, ty: 3, solid: true, solidW: 2 },
+    { kind: "clock_tall", tx: 1, ty: 5, solid: true },
+    { kind: "bookshelf", tx: 9, ty: 3, solid: true, solidW: 2 },
 
-    { kind: "rug", tx: 6, ty: 8, variant: 4 },
+    { kind: "rug", tx: 5, ty: 8, variant: 4, offsetX: 8 },
     { kind: "desk", tx: 2, ty: 7, variant: 1, solid: true, solidW: 2 },
     { kind: "table_item", tx: 2, ty: 7, variant: 0 },
     { kind: "table_item", tx: 3, ty: 7, variant: 2 },
@@ -811,13 +810,13 @@ export function createVillageStudyMap(): MapDef {
     { kind: "indoor_bench", tx: 8, ty: 10, solid: true, solidW: 2 },
     { kind: "doormat", tx: 5, ty: 11, variant: 4 },
 
-    // ==================== ROOM 2: MUSIC CONSERVATORY & ARCHIVES ====================
+    // ==================== ROOM 2: MUSIC CONSERVATORY (Piano -> Round Rug -> Bench aligned on x=12..13!) ====================
     { kind: "window", tx: 13, ty: 1 },
     { kind: "bookshelf", tx: 11, ty: 3, solid: true, solidW: 2 },
     { kind: "cabinet", tx: 15, ty: 3, variant: 0, solid: true },
-    { kind: "piano", tx: 12, ty: 6, solid: true, solidW: 2 },
-    { kind: "guitar", tx: 15, ty: 6, solid: true },
-    { kind: "rug_round", tx: 13, ty: 8, variant: 4 },
+    { kind: "piano", tx: 12, ty: 5, solid: true, solidW: 2 },
+    { kind: "guitar", tx: 15, ty: 5, solid: true },
+    { kind: "rug_round", tx: 12, ty: 8, variant: 4 },
     { kind: "indoor_bench", tx: 12, ty: 10, solid: true, solidW: 2 },
     { kind: "lamp", tx: 11, ty: 10, variant: 0, solid: true },
     { kind: "plant", tx: 15, ty: 10, variant: 2, solid: true },
@@ -849,8 +848,8 @@ export function createVillageStudyMap(): MapDef {
     {
       id: "study_clock",
       kind: "clock",
-      tx: 4,
-      ty: 3,
+      tx: 1,
+      ty: 5,
       radiusTiles: 1.9,
       label: "Grandfather Clock",
     },
@@ -865,7 +864,7 @@ export function createVillageStudyMap(): MapDef {
     {
       id: "study_fishing",
       kind: "inspect",
-      tx: 8,
+      tx: 9,
       ty: 3,
       radiusTiles: 2.0,
       label: "Fishing Tome",
@@ -884,7 +883,7 @@ export function createVillageStudyMap(): MapDef {
       id: "study_piano",
       kind: "piano",
       tx: 12,
-      ty: 6,
+      ty: 5,
       radiusTiles: 2.0,
       label: "Play Piano",
       message: "Clear piano notes echo softly through the conservatory!",
@@ -893,7 +892,7 @@ export function createVillageStudyMap(): MapDef {
       id: "study_guitar",
       kind: "guitar",
       tx: 15,
-      ty: 6,
+      ty: 5,
       radiusTiles: 1.9,
       label: "Strum Guitar",
       message: "A gentle folk chord drifts across the warm study room.",

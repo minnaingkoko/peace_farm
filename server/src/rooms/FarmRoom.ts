@@ -4,6 +4,7 @@ import {
   CHEST_SIZE,
   CRAFTING_RECIPES,
   CROPS_BY_ID,
+  CROW_MIN_CROPS,
   DAY_END_MIN,
   DAY_START_MIN,
   DAYS_PER_SEASON,
@@ -24,6 +25,7 @@ import {
   MAX_WATER_CAN,
   MS_PER_TEN_MINUTES,
   rollFishForLocation,
+  SCARECROW_RADIUS_TILES,
   SEASONS,
   TILE_SIZE,
   tileKey,
@@ -74,6 +76,7 @@ import {
   nextObjId,
   populateNewFarmWorld,
   spawnDailyForageables,
+  spawnWildWeeds,
 } from "../systems/WorldGenerator.ts";
 
 interface JoinOptions {
@@ -115,6 +118,14 @@ export class FarmRoom extends Room {
     if (saved) {
       hydrateFarmState(this.state, saved, this.shippingBin, this.playerProfiles);
       this.state.roomCode = code;
+      // Backfill wild weeds on older saved farms so players can immediately gather Plant Fiber!
+      let hasWeeds = false;
+      this.state.worldObjects.forEach((o) => {
+        if (o.kind === "weed") hasWeeds = true;
+      });
+      if (!hasWeeds) {
+        spawnWildWeeds(this.state, true);
+      }
       console.log(`[FarmRoom] Loaded saved farm ${code} (Y${this.state.year} ${this.state.season} D${this.state.day})`);
     } else {
       populateNewFarmWorld(this.state);
@@ -845,13 +856,24 @@ export class FarmRoom extends Room {
     // 1. TOOLS
     if (def.category === "tool" && def.toolKind) {
       if (def.toolKind === "hoe") {
+        p.anim = "hoe";
+        p.actionSeq++;
+        const targets = this.getTierTargetTiles(tx, ty, p.facing as Facing, p.toolTier);
+        // Clear any wild weeds on targeted tiles first at 0 energy (drops Plant Fiber!)
+        let cutAnyWeed = false;
+        for (const t of targets) {
+          const obj = this.findWorldObjectAt(zone, t.tx, t.ty);
+          if (obj && obj.kind === "weed") {
+            this.cutWeed(p, obj);
+            cutAnyWeed = true;
+          }
+        }
+        if (cutAnyWeed) return;
+
         if (p.energy < ENERGY_COSTS.hoe) {
           this.sendToast(client, "Out of energy! Eat food or sleep.", "error");
           return;
         }
-        p.anim = "hoe";
-        p.actionSeq++;
-        const targets = this.getTierTargetTiles(tx, ty, p.facing as Facing, p.toolTier);
         let didTill = false;
         for (const t of targets) {
           if (!isFarmableTile(zone, t.tx, t.ty)) continue;
@@ -912,14 +934,19 @@ export class FarmRoom extends Room {
       }
 
       if (def.toolKind === "axe") {
-        if (p.energy < ENERGY_COSTS.axe) {
-          this.sendToast(client, "Out of energy!", "error");
-          return;
-        }
         p.anim = "axe";
         p.actionSeq++;
         const obj = this.findWorldObjectAt(zone, tx, ty);
         if (!obj) return;
+        // Cutting wild weeds with Axe costs 0 energy and drops Plant Fiber!
+        if (obj.kind === "weed") {
+          this.cutWeed(p, obj);
+          return;
+        }
+        if (p.energy < ENERGY_COSTS.axe) {
+          this.sendToast(client, "Out of energy!", "error");
+          return;
+        }
         const dmg = p.toolTier === 0 ? 1 : p.toolTier === 1 ? 2 : p.toolTier === 2 ? 2 : 3;
 
         if (obj.kind.startsWith("tree_")) {
@@ -932,9 +959,7 @@ export class FarmRoom extends Room {
             obj.maxHp = 3;
             this.broadcastEffect({ zone, kind: "tree_fall", tx, ty, variant: species });
             this.spawnDrop(zone, tx * TILE_SIZE + 8, ty * TILE_SIZE + 8, "wood", 6 + p.toolTier);
-            if (Math.random() < 0.6) {
-              this.spawnDrop(zone, tx * TILE_SIZE + 14, ty * TILE_SIZE + 10, "fiber", 2);
-            }
+            this.spawnDrop(zone, tx * TILE_SIZE + 14, ty * TILE_SIZE + 10, "fiber", Math.random() < 0.5 ? 2 : 1);
           } else {
             this.broadcastEffect({ zone, kind: "chop_hit", tx, ty, variant: obj.kind });
           }
@@ -960,13 +985,17 @@ export class FarmRoom extends Room {
       }
 
       if (def.toolKind === "pickaxe") {
+        p.anim = "pickaxe";
+        p.actionSeq++;
+        const obj = this.findWorldObjectAt(zone, tx, ty);
+        if (obj && obj.kind === "weed") {
+          this.cutWeed(p, obj);
+          return;
+        }
         if (p.energy < ENERGY_COSTS.pickaxe) {
           this.sendToast(client, "Out of energy!", "error");
           return;
         }
-        p.anim = "pickaxe";
-        p.actionSeq++;
-        const obj = this.findWorldObjectAt(zone, tx, ty);
         const dmg = p.toolTier === 0 ? 1 : p.toolTier === 1 ? 2 : p.toolTier === 2 ? 2 : 3;
 
         if (obj && obj.kind.includes("rock")) {
@@ -1260,14 +1289,45 @@ export class FarmRoom extends Room {
       }
     }
 
-    // 4. Check Shared Chest at (tx, ty) or adjacent
+    // 4. Check Shared Chest or Scarecrow at (tx, ty) or nearby
     const chestObj = this.findWorldObjectAt(zone, tx, ty);
     if (chestObj && chestObj.kind === "chest" && Math.hypot(ptx - tx, pty - ty) <= 2.5) {
       client.send("open_chest", { chestId: chestObj.chestId });
       return;
     }
 
-    // 5. Check Forageables at (tx, ty)
+    // 4b. Check Scarecrow inspection (Stardew-style status: protected crops + crows scared!)
+    let scarecrowObj: WorldObjectState | undefined =
+      chestObj && chestObj.kind === "scarecrow" ? chestObj : undefined;
+    if (!scarecrowObj && zone === "farm") {
+      this.state.worldObjects.forEach((o) => {
+        if (
+          !scarecrowObj &&
+          o.zone === "farm" &&
+          o.kind === "scarecrow" &&
+          Math.hypot(ptx - o.tx, pty - o.ty) <= 2.1 &&
+          Math.hypot(tx - o.tx, ty - o.ty) <= 1.8
+        ) {
+          scarecrowObj = o;
+        }
+      });
+    }
+    if (scarecrowObj) {
+      let protectedCount = 0;
+      this.state.tilledTiles.forEach((t) => {
+        if (t.cropId && Math.hypot(t.tx - scarecrowObj!.tx, t.ty - scarecrowObj!.ty) <= SCARECROW_RADIUS_TILES) {
+          protectedCount++;
+        }
+      });
+      this.sendToast(
+        client,
+        `Scarecrow guards ${protectedCount} crop${protectedCount === 1 ? "" : "s"} (${SCARECROW_RADIUS_TILES}-tile radius). Crows scared away: ${scarecrowObj.crowsScared}!`,
+        "info"
+      );
+      return;
+    }
+
+    // 5. Check Forageables & Harvestable Wild Weeds (for Plant Fiber!)
     if (chestObj && chestObj.kind === "forage" && Math.hypot(ptx - tx, pty - ty) <= 2.5) {
       const leftover = addItem(p.inventory, chestObj.itemId, 1);
       if (leftover === 0) {
@@ -1284,6 +1344,25 @@ export class FarmRoom extends Room {
       } else {
         this.sendToast(client, "Inventory full!", "error");
       }
+      return;
+    }
+
+    let weedObj: WorldObjectState | undefined = chestObj && chestObj.kind === "weed" ? chestObj : undefined;
+    if (!weedObj) {
+      let bestW = 1.65;
+      this.state.worldObjects.forEach((o) => {
+        if (o.zone === zone && o.kind === "weed") {
+          const dP = Math.hypot(ptx - o.tx, pty - o.ty);
+          const dT = Math.hypot(tx - o.tx, ty - o.ty);
+          if (dP <= 1.9 && dT <= bestW) {
+            bestW = dT;
+            weedObj = o;
+          }
+        }
+      });
+    }
+    if (weedObj) {
+      this.cutWeed(p, weedObj);
       return;
     }
 
@@ -1455,6 +1534,31 @@ export class FarmRoom extends Room {
     }
   }
 
+  private cutWeed(p: PlayerState, obj: WorldObjectState): void {
+    const zone = obj.zone as ZoneId;
+    const tx = obj.tx;
+    const ty = obj.ty;
+    this.state.worldObjects.delete(obj.id);
+    this.broadcastEffect({ zone, kind: "weed_cut", tx, ty, playerId: p.sessionId });
+
+    // Always drop 1-2 Plant Fiber (0 energy, just like Stardew's Scythe!)
+    const fiberQty = Math.random() < 0.55 ? 2 : 1;
+    this.spawnDrop(zone, tx * TILE_SIZE + 8, ty * TILE_SIZE + 8, "fiber", fiberQty);
+
+    // 14% Stardew-style bonus chance to shake loose a wild seasonal seed!
+    if (Math.random() < 0.14) {
+      const s = this.state.season as Season;
+      const seedPool =
+        s === "summer"
+          ? ["seed_melon", "seed_tomato", "seed_blueberry"]
+          : s === "autumn"
+          ? ["seed_pumpkin", "seed_corn", "seed_cranberry"]
+          : ["seed_turnip", "seed_radish", "seed_carrot"];
+      const seedId = seedPool[Math.floor(Math.random() * seedPool.length)];
+      this.spawnDrop(zone, tx * TILE_SIZE + 12, ty * TILE_SIZE + 10, seedId, 1);
+    }
+  }
+
   private harvestCrop(p: PlayerState, tile: TileFarmState): void {
     const crop = CROPS_BY_ID[tile.cropId];
     if (!crop) return;
@@ -1597,6 +1701,42 @@ export class FarmRoom extends Room {
       this.state.tilledTiles.delete(k);
     }
 
+    // 3b. Overnight Crow Raids & Scarecrow Defense (classic Stardew 8-tile circular protection!)
+    let crowsEaten = 0;
+    let crowsScared = 0;
+    const scarecrows: WorldObjectState[] = [];
+    this.state.worldObjects.forEach((o) => {
+      if (o.zone === "farm" && o.kind === "scarecrow") scarecrows.push(o);
+    });
+    const plantedTiles: TileFarmState[] = [];
+    this.state.tilledTiles.forEach((t) => {
+      if (t.cropId) plantedTiles.push(t);
+    });
+    if (plantedTiles.length >= CROW_MIN_CROPS) {
+      const visits = plantedTiles.length >= 16 ? 2 : 1;
+      const visited = new Set<string>();
+      for (let v = 0; v < visits; v++) {
+        const pick = plantedTiles[Math.floor(Math.random() * plantedTiles.length)];
+        const pk = tileKey(pick.tx, pick.ty);
+        if (visited.has(pk) || !pick.cropId) continue;
+        visited.add(pk);
+        const guardian = scarecrows.find(
+          (sc) => Math.hypot(pick.tx - sc.tx, pick.ty - sc.ty) <= SCARECROW_RADIUS_TILES
+        );
+        if (guardian) {
+          guardian.crowsScared += 1;
+          crowsScared += 1;
+        } else if (Math.random() < 0.65) {
+          // Hungry crow eats the unprotected crop!
+          pick.cropId = "";
+          pick.stage = 0;
+          pick.daysGrown = 0;
+          pick.regrowing = false;
+          crowsEaten += 1;
+        }
+      }
+    }
+
     // 4. Sprinklers auto-water surrounding tilled tiles!
     this.state.worldObjects.forEach((o) => {
       if (o.zone !== "farm") return;
@@ -1667,6 +1807,8 @@ export class FarmRoom extends Room {
       lines,
       totalEarned,
       newTreasuryGold: this.state.gold,
+      crowsEaten,
+      crowsScared,
     };
 
     this.broadcast("day_summary", payload);

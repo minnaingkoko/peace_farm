@@ -162,6 +162,9 @@ export interface StaticPropPlacement {
   tx: number;
   ty: number;
   variant?: number;
+  /** Optional world-pixel centering nudge (e.g. +8px to center a 3-tile rug on a 2-tile doorway/table axis) */
+  offsetX?: number;
+  offsetY?: number;
   solid?: boolean;
   /** Exact collision width/height in tiles (defaults to 1x1 when solid is true) */
   solidW?: number;

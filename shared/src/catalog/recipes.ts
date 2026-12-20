@@ -32,7 +32,7 @@ export const CRAFTING_RECIPES: CraftingRecipe[] = [
     outputItemId: "scarecrow",
     outputQty: 1,
     name: "Scarecrow",
-    description: "Cheerful guardian for your crop fields.",
+    description: "Protects crops in an 8-tile radius from crows.",
     ingredients: [
       { itemId: "wood", qty: 15 },
       { itemId: "fiber", qty: 10 },

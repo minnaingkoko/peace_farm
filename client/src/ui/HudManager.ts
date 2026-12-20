@@ -1405,6 +1405,13 @@ export class HudManager {
                 ? `<p style="color:#a82d20;font-size:11px;margin:0 0 10px;">Past 2:00 AM! Everyone drifted home tired (65% energy tomorrow).</p>`
                 : ""
             }
+            ${
+              (p.crowsEaten ?? 0) > 0
+                ? `<p style="color:#9e3819;background:#fff0e3;border:2px solid #d48957;border-radius:6px;padding:6px 10px;font-size:11px;margin:0 0 10px;">A hungry crow ate <strong>${p.crowsEaten}</strong> unprotected crop${p.crowsEaten === 1 ? "" : "s"} overnight! Cut wild weeds for Fiber and craft a Scarecrow to protect an 8-tile radius.</p>`
+                : (p.crowsScared ?? 0) > 0
+                ? `<p style="color:#2b6630;background:#ecfae8;border:2px solid #7ab86c;border-radius:6px;padding:6px 10px;font-size:11px;margin:0 0 10px;">Your Scarecrow scared away <strong>${p.crowsScared}</strong> hungry crow${p.crowsScared === 1 ? "" : "s"} overnight — all nearby crops stayed safe!</p>`
+                : ""
+            }
             <div class="shop-list" style="margin-bottom:12px;">${linesHtml}</div>
             <div class="list-row" style="background:#fff3cf;border-color:#d49724;">
               <strong>Total Shipped Earnings</strong>

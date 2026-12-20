@@ -12,6 +12,7 @@ import {
   MAPS,
   PLAYER_SPEED,
   PLAYER_SPRINT_SPEED,
+  SCARECROW_RADIUS_TILES,
   thinWallBlocksBox,
   TILE_SIZE,
   tileKey,
@@ -67,6 +68,21 @@ interface DropVisual {
   pickingUp: boolean;
 }
 
+interface LiveCrow {
+  sprite: Phaser.GameObjects.Sprite;
+  shadow: Phaser.GameObjects.Ellipse;
+  x: number;
+  y: number;
+  altitude: number;
+  targetX: number;
+  targetY: number;
+  vx: number;
+  vy: number;
+  state: "swoop_in" | "perched" | "fly_away";
+  timerMs: number;
+  scarecrowRef?: { tx: number; ty: number };
+}
+
 export class WorldScene extends Phaser.Scene {
   private net!: NetworkManager;
   private mapRenderer!: MapRenderer;
@@ -80,6 +96,8 @@ export class WorldScene extends Phaser.Scene {
   private animals = new Map<string, AnimalVisual>();
   private drops = new Map<string, DropVisual>();
   private npcSprites: Phaser.GameObjects.GameObject[] = [];
+  private crows: LiveCrow[] = [];
+  private crowSpawnAccumMs = 0;
 
   private currentZone: ZoneId = "farm";
   private currentSeason: Season = "spring";
@@ -291,7 +309,13 @@ export class WorldScene extends Phaser.Scene {
     const hasInteractiveAt = (tx: number, ty: number): boolean => {
       let found = false;
       this.worldObjs.forEach((o) => {
-        if (o.tx === tx && o.ty === ty && (o.kind === "forage" || o.kind === "chest")) found = true;
+        if (
+          o.tx === tx &&
+          o.ty === ty &&
+          (o.kind === "forage" || o.kind === "chest" || o.kind === "weed" || o.kind === "scarecrow")
+        ) {
+          found = true;
+        }
       });
       if (found) return true;
       const crop = this.crops.get(tileKey(tx, ty));
@@ -709,6 +733,14 @@ export class WorldScene extends Phaser.Scene {
     this.npcSprites.forEach((s) => s.destroy());
     this.npcSprites = [];
 
+    this.crows.forEach((c) => {
+      c.sprite.destroy();
+      c.shadow.destroy();
+    });
+    this.crows = [];
+    // Spawn a welcoming farm crow quickly after stepping onto the farm during daytime!
+    this.crowSpawnAccumMs = this.currentZone === "farm" ? 11500 : 0;
+
     // Render NPCs for this zone
     for (const npc of map.npcs) {
       const px = npc.tx * TILE_SIZE + 8;
@@ -922,6 +954,16 @@ export class WorldScene extends Phaser.Scene {
       const row = obj.kind === "copper_rock" ? 1 : obj.kind === "gold_rock" ? 2 : 0;
       const col = obj.kind === "rock" ? 2 : 1;
       sp = this.add.sprite(px, py - 2, "ores_sheet", row * 8 + col).setOrigin(0.5, 0.75).setDepth(depth);
+    } else if (obj.kind === "weed") {
+      // Real Kenmi dry-land wild grass & weed clumps from Outdoor_Decor.png (frames 33, 87, 88) — drop Plant Fiber!
+      const weedFrames = [33, 87, 88];
+      const frame = weedFrames[Math.abs(obj.variant || 0) % weedFrames.length];
+      sp = this.add.sprite(px, py - 2, "outdoor_decor", frame).setOrigin(0.5, 0.85).setDepth(depth);
+      if (this.currentSeason === "autumn") sp.setTint(0xe0b76e);
+      if (this.currentSeason === "winter") sp.setTint(0xcde2f5);
+      const shadow = this.add.ellipse(px, py - 1, 11, 4, 0x162410, 0.24).setDepth(depth - 1);
+      this.worldObjs.set(id, { sprite: sp, shadow, kind: obj.kind, tx: obj.tx, ty: obj.ty });
+      return;
     } else if (obj.kind === "forage") {
       // Grounded, natural world forage sprites resting firmly on the ground with soft contact shadow!
       if (obj.itemId === "forage_mushroom") {
@@ -1119,10 +1161,181 @@ export class WorldScene extends Phaser.Scene {
       d.sprite.setDepth(d.sprite.y);
     });
 
+    this.updateCrows(dt, delta);
     this.updateCursorAndPrompts();
     const mins = this.net.state?.minutesOfDay ?? 480;
     this.mapRenderer.updateInteriorWindows(mins);
     this.lighting.update(time, delta, mins);
+  }
+
+  // ==================== LIVE ANIMATED FARM CROWS ====================
+
+  private updateCrows(dt: number, deltaMs: number): void {
+    const mins = this.net.state?.minutesOfDay ?? 480;
+    const isDayClear =
+      this.currentZone === "farm" &&
+      mins >= 360 &&
+      mins < 1140 &&
+      this.currentWeather !== "rain" &&
+      this.currentWeather !== "snow";
+
+    // Periodically send 1-2 live crows swooping onto unprotected crops (or scared off by Scarecrows!)
+    if (isDayClear && this.crows.length < 2) {
+      this.crowSpawnAccumMs += deltaMs;
+      if (this.crowSpawnAccumMs >= 14000) {
+        this.crowSpawnAccumMs = 0;
+        this.spawnLiveCrow();
+      }
+    }
+
+    const scarecrows: Array<{ tx: number; ty: number }> = [];
+    this.worldObjs.forEach((o) => {
+      if (o.kind === "scarecrow") scarecrows.push({ tx: o.tx, ty: o.ty });
+    });
+
+    const mapW = MAPS[this.currentZone].width * TILE_SIZE;
+    const mapH = MAPS[this.currentZone].height * TILE_SIZE;
+
+    for (let i = this.crows.length - 1; i >= 0; i--) {
+      const c = this.crows[i];
+      if (c.state === "swoop_in") {
+        const dx = c.targetX - c.x;
+        const dy = c.targetY - c.y;
+        const dist = Math.hypot(dx, dy);
+        const speed = 78;
+        if (dist > 4) {
+          c.x += (dx / dist) * speed * dt;
+          c.y += (dy / dist) * speed * dt;
+          c.sprite.setFlipX(dx > 0);
+        }
+        c.altitude = Math.max(0, Math.min(110, dist * 0.48));
+
+        // If this crow approaches a Scarecrow's 8-tile protection zone, bounce it away in alarm!
+        const hitScarecrow = scarecrows.find(
+          (sc) => Math.hypot(c.x - (sc.tx * TILE_SIZE + 8), c.y - (sc.ty * TILE_SIZE + 8)) <= SCARECROW_RADIUS_TILES * TILE_SIZE
+        );
+        if (hitScarecrow && c.altitude < 42) {
+          this.startleCrow(c, true);
+        } else if (dist <= 5) {
+          c.x = c.targetX;
+          c.y = c.targetY;
+          c.altitude = 0;
+          c.state = "perched";
+          c.timerMs = 5500 + Math.random() * 4500;
+          c.sprite.play("crow_peck", true);
+        }
+      } else if (c.state === "perched") {
+        c.timerMs -= deltaMs;
+        // Startle away if the player approaches, rain starts, or a Scarecrow is placed nearby!
+        const playerDist = Math.hypot(c.x - this.localX, c.y - this.localY);
+        const nearScarecrow = scarecrows.some(
+          (sc) => Math.hypot(c.x - (sc.tx * TILE_SIZE + 8), c.y - (sc.ty * TILE_SIZE + 8)) <= SCARECROW_RADIUS_TILES * TILE_SIZE
+        );
+        if (playerDist < 68 || nearScarecrow || c.timerMs <= 0 || !isDayClear) {
+          this.startleCrow(c, nearScarecrow);
+        } else if (Math.random() < dt * 0.7) {
+          // Alternate playful hop & curious crop-pecking while perched!
+          if (Math.random() < 0.45) {
+            c.sprite.play("crow_hop", true);
+            const hopDir = Math.random() < 0.5 ? -1 : 1;
+            c.x += hopDir * 3;
+            c.sprite.setFlipX(hopDir > 0);
+          } else {
+            c.sprite.play("crow_peck", true);
+          }
+        }
+      } else {
+        // fly_away: soar briskly diagonally off-screen
+        c.x += c.vx * dt;
+        c.y += c.vy * dt;
+        c.altitude += 62 * dt;
+        c.sprite.setFlipX(c.vx > 0);
+        if (c.x < -48 || c.x > mapW + 48 || c.y < -48 || c.y > mapH + 48 || c.altitude > 180) {
+          c.sprite.destroy();
+          c.shadow.destroy();
+          this.crows.splice(i, 1);
+          continue;
+        }
+      }
+
+      const shadowScale = Math.max(0.28, 1 - c.altitude / 150);
+      c.shadow.setPosition(c.x, c.y + 3).setScale(shadowScale).setAlpha(0.32 * shadowScale).setDepth(c.y - 1);
+      c.sprite.setPosition(c.x, c.y - c.altitude).setDepth(c.altitude > 5 ? 15800 : c.y + 1);
+    }
+  }
+
+  private startleCrow(c: LiveCrow, byScarecrow: boolean): void {
+    c.state = "fly_away";
+    const awayX = c.x >= this.localX ? 1 : -1;
+    c.vx = awayX * (90 + Math.random() * 35);
+    c.vy = -(55 + Math.random() * 30);
+    c.sprite.play("crow_flap", true);
+    this.juice.spawnBurst(c.x, c.y - c.altitude - 4, 0x262833, 6, 26);
+    if (byScarecrow) {
+      this.juice.spawnFloatText(c.x, c.y - c.altitude - 14, "Scared off!", "#ffe999");
+    }
+  }
+
+  private spawnLiveCrow(): void {
+    if (!this.textures.exists("ani_crow")) return;
+    const scarecrows: Array<{ tx: number; ty: number }> = [];
+    this.worldObjs.forEach((o) => {
+      if (o.kind === "scarecrow") scarecrows.push({ tx: o.tx, ty: o.ty });
+    });
+
+    // Prefer landing near unprotected planted crops, or occasionally testing a Scarecrow!
+    const unprotectedCrops: Array<{ tx: number; ty: number }> = [];
+    const protectedCrops: Array<{ tx: number; ty: number; sc: { tx: number; ty: number } }> = [];
+    this.net.state?.tilledTiles?.forEach((t: any) => {
+      if (!t.cropId) return;
+      const sc = scarecrows.find((s) => Math.hypot(t.tx - s.tx, t.ty - s.ty) <= SCARECROW_RADIUS_TILES);
+      if (sc) protectedCrops.push({ tx: t.tx, ty: t.ty, sc });
+      else unprotectedCrops.push({ tx: t.tx, ty: t.ty });
+    });
+
+    let targetTx = 9 + Math.floor(Math.random() * 10);
+    let targetTy = 14 + Math.floor(Math.random() * 9);
+    let scarecrowRef: { tx: number; ty: number } | undefined;
+
+    if (unprotectedCrops.length > 0 && (protectedCrops.length === 0 || Math.random() < 0.72)) {
+      const pick = unprotectedCrops[Math.floor(Math.random() * unprotectedCrops.length)];
+      targetTx = pick.tx;
+      targetTy = pick.ty;
+    } else if (protectedCrops.length > 0) {
+      const pick = protectedCrops[Math.floor(Math.random() * protectedCrops.length)];
+      targetTx = pick.tx;
+      targetTy = pick.ty;
+      scarecrowRef = pick.sc;
+    }
+
+    const targetX = targetTx * TILE_SIZE + 8;
+    const targetY = targetTy * TILE_SIZE + 8;
+    const fromLeft = Math.random() < 0.5;
+    const startX = targetX + (fromLeft ? -145 : 145);
+    const startY = Math.max(16, targetY - 95);
+
+    const shadow = this.add.ellipse(startX, startY + 3, 10, 4, 0x101418, 0.2).setDepth(startY - 1);
+    const sprite = this.add
+      .sprite(startX, startY - 95, "ani_crow", 36)
+      .setOrigin(0.5, 0.76)
+      .setScale(0.84)
+      .setDepth(15800)
+      .play("crow_flap");
+
+    this.crows.push({
+      sprite,
+      shadow,
+      x: startX,
+      y: startY,
+      altitude: 95,
+      targetX,
+      targetY,
+      vx: 0,
+      vy: 0,
+      state: "swoop_in",
+      timerMs: 0,
+      scarecrowRef,
+    });
   }
 
   private updateLocalMovement(dt: number, deltaMs: number): void {
@@ -1267,10 +1480,10 @@ export class WorldScene extends Phaser.Scene {
       const ty = Math.floor(cy / TILE_SIZE);
       if (isStaticSolidTile(this.currentZone, tx, ty)) return true;
 
-      // Check solid dynamic objects
+      // Check solid dynamic objects (forage, wild weeds, and stone paths are walkable!)
       let blocked = false;
       this.worldObjs.forEach((o) => {
-        if (o.tx === tx && o.ty === ty && o.kind !== "forage" && o.kind !== "stone_path") {
+        if (o.tx === tx && o.ty === ty && o.kind !== "forage" && o.kind !== "weed" && o.kind !== "stone_path") {
           blocked = true;
         }
       });
@@ -1379,7 +1592,7 @@ export class WorldScene extends Phaser.Scene {
         let strokeCol = 0xfff3a8;
         let fillCol = 0xfff3a8;
         if (def.toolKind === "hoe") {
-          const ok = isFarmableTile(this.currentZone, tx, ty) && !tilled && !objAt;
+          const ok = (isFarmableTile(this.currentZone, tx, ty) && !tilled && !objAt) || objAt?.kind === "weed";
           strokeCol = ok ? 0x82f07a : 0xff9285;
           fillCol = strokeCol;
         } else if (def.toolKind === "watering_can") {
@@ -1402,6 +1615,17 @@ export class WorldScene extends Phaser.Scene {
           const hasTarget = !!objAt && objAt.kind !== "forage";
           strokeCol = hasTarget ? 0xffe478 : 0xfff3a8;
           fillCol = strokeCol;
+        }
+
+        // Stardew-style 8-tile circular coverage preview ring when holding a Scarecrow on the Farm!
+        if (def.placeableKind === "scarecrow" && this.currentZone === "farm") {
+          const cx = tx * TILE_SIZE + 8;
+          const cy = ty * TILE_SIZE + 8;
+          const rad = SCARECROW_RADIUS_TILES * TILE_SIZE;
+          this.cursorGraphics.fillStyle(0xffe478, 0.07);
+          this.cursorGraphics.fillCircle(cx, cy, rad);
+          this.cursorGraphics.lineStyle(1.2, 0xffe478, 0.6);
+          this.cursorGraphics.strokeCircle(cx, cy, rad);
         }
 
         this.cursorGraphics.lineStyle(1, strokeCol, 0.85);
@@ -1448,16 +1672,36 @@ export class WorldScene extends Phaser.Scene {
       }
     }
 
-    // Nearby placed chest
+    // Nearby placed chest, Scarecrow (with live 8-tile radius ring!), or harvestable wild weeds
+    let nearScarecrowObj: WorldObjVisual | undefined;
+    let nearWeedDist = 999;
     this.worldObjs.forEach((o) => {
-      if (o.kind === "chest") {
-        const d = Math.hypot(ptx - o.tx, pty - o.ty);
-        if (d <= 2.2 && d < bestD) {
-          bestD = d;
-          nearestLabel = "Open Chest";
-        }
+      const d = Math.hypot(ptx - o.tx, pty - o.ty);
+      if (o.kind === "chest" && d <= 2.2 && d < bestD) {
+        bestD = d;
+        nearestLabel = "Open Chest";
+      } else if (o.kind === "scarecrow" && d <= 2.1 && d < bestD) {
+        bestD = d;
+        nearestLabel = "Check Scarecrow";
+        nearScarecrowObj = o;
+      } else if (o.kind === "weed" && d <= 1.7 && d < nearWeedDist) {
+        nearWeedDist = d;
       }
     });
+
+    if (nearScarecrowObj && this.currentZone === "farm") {
+      const cx = nearScarecrowObj.tx * TILE_SIZE + 8;
+      const cy = nearScarecrowObj.ty * TILE_SIZE + 8;
+      const rad = SCARECROW_RADIUS_TILES * TILE_SIZE;
+      this.cursorGraphics.fillStyle(0xffe478, 0.06);
+      this.cursorGraphics.fillCircle(cx, cy, rad);
+      this.cursorGraphics.lineStyle(1, 0xffe478, 0.45);
+      this.cursorGraphics.strokeCircle(cx, cy, rad);
+    }
+
+    if (!nearestLabel && nearWeedDist <= 1.7) {
+      nearestLabel = "Cut Weeds (Fiber)";
+    }
 
     this.emitContextPrompt(nearestLabel ? { key: "F", label: nearestLabel } : null);
   }

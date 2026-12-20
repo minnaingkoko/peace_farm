@@ -377,6 +377,17 @@ export class JuiceEffects {
         this.spawnBurst(x, y - 4, 0xff9f45, 8, 22);
         audioManager.playSfx("cozy_plant", 0.48, 0.08, 0.9);
         break;
+      case "weed_cut":
+        this.spawnBurst(x, y - 2, 0x62b847, 10, 28);
+        this.spawnBurst(x, y - 4, 0xa8e06c, 6, 22);
+        audioManager.playSfx("cozy_plant", 0.52, 0.12, 1.32);
+        break;
+      case "crow_scare":
+        this.spawnBurst(x, y - 6, 0x262833, 9, 32);
+        this.spawnBurst(x, y - 8, 0xffe484, 5, 24);
+        this.spawnFloatText(x, y - 14, fx.text || "Scared off!", "#ffe999");
+        audioManager.playSfx("cozy_pop", 0.55, 0.1, 1.35);
+        break;
     }
   }
 

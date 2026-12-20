@@ -603,16 +603,9 @@ export class MapRenderer {
             this.staticGroup.push(this.scene.add.rectangle(px, py + 8.7, 16, 0.8, 0x2a170c, 0.7).setDepth(0.92));
           }
 
-          // Crisp recessed wooden doorframe trim on south indoor exit doorway opening!
+          // Subtle warm daylight threshold glow on south indoor exit doorway opening!
+          // (Flanking wall tiles already draw matching 6px Stardew cutaway vertical jambs via adjE/adjW.)
           if (map.isIndoor && y === map.height - 1) {
-            if (tileAt(x - 1, y) === "wall") {
-              this.staticGroup.push(this.scene.add.rectangle(px - 7, py, 3, 16, 0x593b27).setDepth(3));
-              this.staticGroup.push(this.scene.add.rectangle(px - 8.5, py, 1.5, 16, 0x0d0907).setDepth(3.1));
-            }
-            if (tileAt(x + 1, y) === "wall") {
-              this.staticGroup.push(this.scene.add.rectangle(px + 7, py, 3, 16, 0x593b27).setDepth(3));
-              this.staticGroup.push(this.scene.add.rectangle(px + 8.5, py, 1.5, 16, 0x0d0907).setDepth(3.1));
-            }
             this.staticGroup.push(this.scene.add.rectangle(px, py + 7, 16, 2, 0xffd27a, 0.35).setDepth(2.5));
           }
         } else if (tile === "wall") {
@@ -658,7 +651,11 @@ export class MapRenderer {
               nT === "void" ||
               sT === "void" ||
               wT === "void" ||
-              eT === "void";
+              eT === "void" ||
+              tileAt(x - 1, y - 1) === "void" ||
+              tileAt(x + 1, y - 1) === "void" ||
+              tileAt(x - 1, y + 1) === "void" ||
+              tileAt(x + 1, y + 1) === "void";
 
             if (!touchesOutside) {
               const depth = y * TILE_SIZE + 12;
@@ -682,6 +679,13 @@ export class MapRenderer {
                 this.staticGroup.push(this.scene.add.rectangle(px, py + 5, 16, 6, 0x0d0907).setDepth(depth));
                 this.staticGroup.push(this.scene.add.rectangle(px, py + 5, 16, 3.5, 0x3a2619).setDepth(depth + 0.1));
                 this.staticGroup.push(this.scene.add.rectangle(px, py + 4, 16, 1, 0x593b27).setDepth(depth + 0.15));
+                // Clean vertical dark cap end-borders where horizontal beam meets an open doorway!
+                if (isInteriorFloor(wT)) {
+                  this.staticGroup.push(this.scene.add.rectangle(px - 7.25, py + 5, 1.5, 6, 0x0d0907).setDepth(depth + 0.2));
+                }
+                if (isInteriorFloor(eT)) {
+                  this.staticGroup.push(this.scene.add.rectangle(px + 7.25, py + 5, 1.5, 6, 0x0d0907).setDepth(depth + 0.2));
+                }
               }
             } else {
               // 4. Sleek 6px Stardew Outer Cutaway Wall Frame (hugs room floor, north wall & interior partition ends!)
@@ -702,7 +706,8 @@ export class MapRenderer {
                 return isPartitionCap || isPartitionFace;
               };
               const adjE = isRoomSide(x + 1, y);
-              const adjW = isRoomSide(x - 1, y);
+              // Skip outer west rim if a sleek thinWall already runs straight down this exact seam!
+              const adjW = isRoomSide(x - 1, y) && !hasThinWallAtSeam(x, y);
               const adjN = isInteriorFloor(nT);
               const adjS = isInteriorFloor(sT);
               const sideDepth = y * TILE_SIZE + 2;
@@ -732,7 +737,7 @@ export class MapRenderer {
               const seFloor = isInteriorFloor(tileAt(x + 1, y + 1)) || (y === 0 && x === 0);
               const swFloor = isInteriorFloor(tileAt(x - 1, y + 1)) || (y === 0 && x === map.width - 1);
               const neFloor = isInteriorFloor(tileAt(x + 1, y - 1));
-              const nwFloor = isInteriorFloor(tileAt(x - 1, y - 1));
+              const nwFloor = isInteriorFloor(tileAt(x - 1, y - 1)) && !hasThinWallAtSeam(x, y - 1);
               if (seFloor && !adjE && !adjS) {
                 this.staticGroup.push(this.scene.add.rectangle(px + 5, py + 5, 6, 6, 0x0d0907).setDepth(2.1));
                 this.staticGroup.push(this.scene.add.rectangle(px + 5, py + 5, 3.5, 3.5, 0x3a2619).setDepth(2.2));
@@ -762,11 +767,11 @@ export class MapRenderer {
         const connectsTop = tw.y === 1;
         const connectsBottom = tileAt(tw.x, tw.y + tw.len) === "wall" || tileAt(tw.x - 1, tw.y + tw.len) === "wall";
         const y0 = connectsTop ? tw.y * TILE_SIZE - 6 : tw.y * TILE_SIZE;
-        const y1 = connectsBottom ? (tw.y + tw.len) * TILE_SIZE + 5 : (tw.y + tw.len) * TILE_SIZE;
+        const y1 = connectsBottom ? (tw.y + tw.len) * TILE_SIZE + 6 : (tw.y + tw.len) * TILE_SIZE;
         const totalH = y1 - y0;
         const midY = (y0 + y1) * 0.5;
         // Draw crisp 6px Stardew dark cutaway wall + subtle shadow cast onto right-side floor
-        const wallDepth = (tw.y + tw.len) * TILE_SIZE + 6;
+        const wallDepth = (tw.y + tw.len) * TILE_SIZE + 8;
         this.staticGroup.push(this.scene.add.rectangle(lx, midY, 6, totalH, 0x0d0907).setDepth(wallDepth));
         this.staticGroup.push(this.scene.add.rectangle(lx, midY, 3.5, totalH - 2, 0x3a2619).setDepth(wallDepth + 0.1));
         this.staticGroup.push(this.scene.add.rectangle(lx - 0.5, midY, 1, totalH - 2, 0x593b27).setDepth(wallDepth + 0.15));
@@ -1090,8 +1095,10 @@ export class MapRenderer {
         }
         case "window": {
           // Crisp blue-sky window panes (no white washout orb!) + subtle floor daylight patch!
-          const sp = this.scene.add.image(px, py + 6, "prop_windows", "win_day").setOrigin(0.5, 0.5).setDepth(2.5);
-          const sunPatch = this.scene.add.rectangle(px, py + 31, 16, 18, 0xfff3c8, 0.13).setDepth(0.75);
+          const wx = px + (p.offsetX ?? 0);
+          const wy = py + (p.offsetY ?? 0);
+          const sp = this.scene.add.image(wx, wy + 6, "prop_windows", "win_day").setOrigin(0.5, 0.5).setDepth(2.5);
+          const sunPatch = this.scene.add.rectangle(wx, wy + 31, 16, 18, 0xfff3c8, 0.13).setDepth(0.75);
           this.interiorWindows.push(sp);
           this.windowSunPatches.push(sunPatch);
           this.staticGroup.push(sp, sunPatch);
@@ -1104,23 +1111,32 @@ export class MapRenderer {
           break;
         }
         case "rug": {
-          // Native 1.0x crisp 48x48 (3x3 tile) rug centered cleanly at (p.tx, p.ty)!
+          // Native 1.0x crisp 48x48 (3x3 tile) rug (supports optional offsetX/offsetY for exact 2-tile alignment!)
           const band = Math.max(0, Math.min(7, p.variant ?? 7));
-          const sp = this.scene.add.image(px, py - 6, "prop_carpets", `rug_${band}`).setOrigin(0.5, 0.5).setDepth(1);
+          const sp = this.scene.add
+            .image(px + (p.offsetX ?? 0), py - 6 + (p.offsetY ?? 0), "prop_carpets", `rug_${band}`)
+            .setOrigin(0.5, 0.5)
+            .setDepth(1);
           this.staticGroup.push(sp);
           break;
         }
         case "rug_round": {
           // Native 1.0x crisp 32x32 (2x2 tile) ornate round medallion rug!
           const band = Math.max(0, Math.min(7, p.variant ?? 7));
-          const sp = this.scene.add.image(px + 8, py + 2, "prop_carpets", `rug_round_${band}`).setOrigin(0.5, 0.5).setDepth(1);
+          const sp = this.scene.add
+            .image(px + 8 + (p.offsetX ?? 0), py + 2 + (p.offsetY ?? 0), "prop_carpets", `rug_round_${band}`)
+            .setOrigin(0.5, 0.5)
+            .setDepth(1);
           this.staticGroup.push(sp);
           break;
         }
         case "rug_oval": {
           // Native 1.0x crisp 32x24 woven oval accent rug!
           const band = Math.max(0, Math.min(7, p.variant ?? 4));
-          const sp = this.scene.add.image(px, py - 6, "prop_carpets", `rug_oval_${band}`).setOrigin(0.5, 0.5).setDepth(1);
+          const sp = this.scene.add
+            .image(px + (p.offsetX ?? 0), py - 6 + (p.offsetY ?? 0), "prop_carpets", `rug_oval_${band}`)
+            .setOrigin(0.5, 0.5)
+            .setDepth(1);
           this.staticGroup.push(sp);
           break;
         }
@@ -1207,7 +1223,10 @@ export class MapRenderer {
         }
         case "clock_wall": {
           const v = (p.variant ?? 0) % 4;
-          const sp = this.scene.add.image(px, py + 6, "prop_clocks", `clock_${v}`).setOrigin(0.5, 0.5).setDepth(2.6);
+          const sp = this.scene.add
+            .image(px + (p.offsetX ?? 0), py + 6 + (p.offsetY ?? 0), "prop_clocks", `clock_${v}`)
+            .setOrigin(0.5, 0.5)
+            .setDepth(2.6);
           this.staticGroup.push(sp);
           break;
         }
@@ -1229,7 +1248,10 @@ export class MapRenderer {
           // Hang cleanly on either outer north wall (y=1) OR south-facing interior partition wall (y>=4)!
           const paintDepth = p.ty <= 2 ? 2.6 : p.ty * TILE_SIZE + 13;
           const paintY = p.ty <= 2 ? py - 1 : py - 4;
-          const sp = this.scene.add.image(px, paintY, "prop_indoor_decor", "painting").setOrigin(0.5, 0.5).setDepth(paintDepth);
+          const sp = this.scene.add
+            .image(px + (p.offsetX ?? 0), paintY + (p.offsetY ?? 0), "prop_indoor_decor", "painting")
+            .setOrigin(0.5, 0.5)
+            .setDepth(paintDepth);
           this.staticGroup.push(sp);
           break;
         }

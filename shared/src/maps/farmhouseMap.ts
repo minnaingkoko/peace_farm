@@ -46,7 +46,7 @@ export function createFarmhouseMap(): MapDef {
   // Wide 3-tile open bedroom doorway at y=6..8!
   const thinWalls: MapDef["thinWalls"] = [
     { x: 12, y: 1, len: 5 }, // spans y=1..5 (connects seamlessly into top wall!)
-    { x: 12, y: 9, len: 3 }, // spans y=9..11 (connects cleanly into bottom bedroom wall!)
+    { x: 12, y: 9, len: 4 }, // spans y=9..12 (connects cleanly through stepped corner to south wall!)
   ];
 
   // Distinct room wallpaper per wing (warm wood living room + cozy cream plaster bedroom!)
@@ -70,16 +70,16 @@ export function createFarmhouseMap(): MapDef {
     { kind: "counter", tx: 4, ty: 3, variant: 0, solid: true, solidW: 2 },
     { kind: "table_item", tx: 4, ty: 3, variant: 1 }, // simmering soup pot
     { kind: "table_item", tx: 5, ty: 3, variant: 5 }, // wild honey jar
-    { kind: "stool", tx: 4, ty: 5, solid: true },
+    { kind: "stool", tx: 4, ty: 4, solid: true },
 
     // North Living Wall (Bookshelf, Hearth, Starter Chest at (10,3), Grandfather Clock)
     { kind: "bookshelf", tx: 6, ty: 3, solid: true, solidW: 2 },
     // Note: (10, 3) stays open for the Starter Shared Chest!
     { kind: "clock_tall", tx: 11, ty: 3, solid: true },
 
-    // Center Living & Dining Area
+    // Center Living & Dining Area (exact pixel alignment on x=6..7 doorway centerline!)
     { kind: "sofa", tx: 8, ty: 5, solid: true, solidW: 2 },
-    { kind: "rug", tx: 6, ty: 8, variant: 7 },
+    { kind: "rug", tx: 6, ty: 8, variant: 7, offsetX: 8 },
     { kind: "table", tx: 6, ty: 8, solid: true, solidW: 2 },
     { kind: "table_item", tx: 6, ty: 8, variant: 2 }, // brass candle
     { kind: "table_item", tx: 7, ty: 8, variant: 3 }, // ceramic mug
@@ -90,8 +90,9 @@ export function createFarmhouseMap(): MapDef {
     { kind: "plant", tx: 11, ty: 11, variant: 0, solid: true },
     { kind: "doormat", tx: 6, ty: 12, variant: 7 },
 
-    // ==================== EAST PARTITIONED BEDROOM WING (x=12..17) ====================
-    { kind: "window", tx: 14, ty: 1 },
+    // ==================== EAST PARTITIONED BEDROOM WING (x=12..17, center x=14.5) ====================
+    { kind: "painting", tx: 13, ty: 1 },
+    { kind: "window", tx: 14, ty: 1, offsetX: 8 },
     { kind: "painting", tx: 16, ty: 1 },
     { kind: "nightstand", tx: 12, ty: 4, variant: 0, solid: true },
     { kind: "table_lamp", tx: 12, ty: 4, variant: 0 },

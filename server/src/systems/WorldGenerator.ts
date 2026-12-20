@@ -135,11 +135,111 @@ export function populateNewFarmWorld(state: FarmRoomState): void {
     state.animals.set(ani.id, ani);
   }
 
-  // 5. Initial wild forageables across Farm, Town, and Beach
+  // 5. Initial wild forageables & harvestable wild weeds (for Fiber!) across Farm, Town, and Beach
   spawnDailyForageables(state, true);
 }
 
+/**
+ * Spawns harvestable wild grass / weed clumps ("weed") on Farm & Town grass tiles
+ * so players can reliably gather Plant Fiber (0 energy with Hoe/Axe/Pickaxe or F!) to craft Scarecrows.
+ */
+export function spawnWildWeeds(state: FarmRoomState, initial = false): void {
+  let farmWeeds = 0;
+  let townWeeds = 0;
+  state.worldObjects.forEach((o) => {
+    if (o.kind === "weed") {
+      if (o.zone === "farm") farmWeeds++;
+      else if (o.zone === "town") townWeeds++;
+    }
+  });
+
+  // Curated starter weed clumps near the farm field margins & meadow so players spot them right away!
+  if (initial && farmWeeds < 8) {
+    const starterWeeds: Array<[number, number, number]> = [
+      [5, 13, 0],
+      [6, 14, 1],
+      [4, 17, 2],
+      [15, 14, 0],
+      [17, 15, 1],
+      [19, 14, 2],
+      [15, 20, 0],
+      [19, 22, 1],
+      [7, 24, 2],
+      [13, 25, 0],
+      [21, 24, 1],
+      [23, 18, 2],
+      [17, 6, 0],
+      [22, 7, 1],
+    ];
+    for (const [tx, ty, variant] of starterWeeds) {
+      if (isStaticSolidTile("farm", tx, ty)) continue;
+      if (MAPS.farm.tiles[ty]?.[tx] !== "grass") continue;
+      if (state.tilledTiles.has(`${tx},${ty}`) || hasObjectAt(state, "farm", tx, ty)) continue;
+      const obj = new WorldObjectState();
+      obj.id = nextObjId("weed");
+      obj.zone = "farm";
+      obj.kind = "weed";
+      obj.tx = tx;
+      obj.ty = ty;
+      obj.hp = 1;
+      obj.maxHp = 1;
+      obj.variant = variant;
+      state.worldObjects.set(obj.id, obj);
+      farmWeeds++;
+    }
+  }
+
+  // Random farm meadow & orchard wild weeds (up to 22 total on farm!)
+  const targetFarmWeeds = initial ? 22 : Math.min(22, farmWeeds + 5);
+  for (let tries = 0; tries < 90 && farmWeeds < targetFarmWeeds; tries++) {
+    const tx = 2 + Math.floor(Math.random() * (MAPS.farm.width - 4));
+    const ty = 4 + Math.floor(Math.random() * (MAPS.farm.height - 6));
+    if (isStaticSolidTile("farm", tx, ty)) continue;
+    if (MAPS.farm.tiles[ty]?.[tx] !== "grass") continue;
+    if (state.tilledTiles.has(`${tx},${ty}`) || hasObjectAt(state, "farm", tx, ty)) continue;
+    // Keep farmhouse front porch & animal pasture pen interior clean
+    if (tx >= 5 && tx <= 15 && ty >= 8 && ty <= 13) continue;
+    if (tx >= 25 && tx <= 37 && ty >= 14 && ty <= 21) continue;
+
+    const obj = new WorldObjectState();
+    obj.id = nextObjId("weed");
+    obj.zone = "farm";
+    obj.kind = "weed";
+    obj.tx = tx;
+    obj.ty = ty;
+    obj.hp = 1;
+    obj.maxHp = 1;
+    obj.variant = Math.floor(Math.random() * 3);
+    state.worldObjects.set(obj.id, obj);
+    farmWeeds++;
+  }
+
+  // Town grass edges wild weeds (up to 10 total in Blossom Town!)
+  const targetTownWeeds = initial ? 10 : Math.min(10, townWeeds + 3);
+  for (let tries = 0; tries < 50 && townWeeds < targetTownWeeds; tries++) {
+    const tx = 2 + Math.floor(Math.random() * (MAPS.town.width - 4));
+    const ty = 4 + Math.floor(Math.random() * (MAPS.town.height - 6));
+    if (isStaticSolidTile("town", tx, ty)) continue;
+    if (MAPS.town.tiles[ty]?.[tx] !== "grass") continue;
+    if (hasObjectAt(state, "town", tx, ty)) continue;
+
+    const obj = new WorldObjectState();
+    obj.id = nextObjId("tweed");
+    obj.zone = "town";
+    obj.kind = "weed";
+    obj.tx = tx;
+    obj.ty = ty;
+    obj.hp = 1;
+    obj.maxHp = 1;
+    obj.variant = Math.floor(Math.random() * 3);
+    state.worldObjects.set(obj.id, obj);
+    townWeeds++;
+  }
+}
+
 export function spawnDailyForageables(state: FarmRoomState, initial = false): void {
+  // Always ensure lush wild weed clumps exist for gathering Plant Fiber!
+  spawnWildWeeds(state, initial);
   // Count existing forageables per zone so we don't overcrowd
   const counts: Record<string, number> = { farm: 0, town: 0, beach: 0 };
   let rockCount = 0;

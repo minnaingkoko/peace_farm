@@ -168,6 +168,8 @@ export interface DaySummaryPayload {
   lines: DaySummaryLine[];
   totalEarned: number;
   newTreasuryGold: number;
+  crowsEaten?: number;
+  crowsScared?: number;
 }
 
 export interface ShippingBinPayload {
@@ -207,7 +209,9 @@ export interface EffectBroadcast {
     | "place"
     | "anvil"
     | "music"
-    | "hearth";
+    | "hearth"
+    | "weed_cut"
+    | "crow_scare";
   tx: number;
   ty: number;
   x?: number;

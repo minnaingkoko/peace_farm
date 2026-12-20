@@ -281,6 +281,7 @@ export class BootScene extends Phaser.Scene {
     this.load.spritesheet("ani_sheep_2", `${S}/animals/sheep/Sheep_04.png`, { frameWidth: 32, frameHeight: 32 });
     this.load.spritesheet("ani_duck", `${S}/animals/duck/Duck_01.png`, { frameWidth: 32, frameHeight: 32 });
     this.load.spritesheet("ani_swan", `${S}/animals/swan/Swan_01.png`, { frameWidth: 32, frameHeight: 32 });
+    this.load.spritesheet("ani_crow", `${S}/animals/goose/Goose_06.png`, { frameWidth: 32, frameHeight: 32 });
     this.load.spritesheet("ani_frog", `${S}/animals/frog/Frog_01.png`, { frameWidth: 32, frameHeight: 32 });
     this.load.spritesheet("ani_butterfly", `${S}/animals/butterfly/Butterfly.png`, { frameWidth: 8, frameHeight: 8 });
 
@@ -483,6 +484,10 @@ export class BootScene extends Phaser.Scene {
     safeAnim("bee_buzz", "ani_bee", 0, 3, 12);
     safeAnim("duck_swim", "ani_duck", 56, 57, 3);
     safeAnim("swan_swim", "ani_swan", 56, 57, 3);
+    safeAnim("crow_idle", "ani_crow", 0, 1, 3);
+    safeAnim("crow_hop", "ani_crow", 12, 17, 9);
+    safeAnim("crow_peck", "ani_crow", 24, 35, 10);
+    safeAnim("crow_flap", "ani_crow", 36, 38, 12);
     safeAnim("frog_idle", "ani_frog", 20, 29, 6);
     safeAnim("butterfly_fly", "ani_butterfly", 0, 1, 7);
     safeAnim("butterfly_fly_2", "ani_butterfly", 4, 5, 7);

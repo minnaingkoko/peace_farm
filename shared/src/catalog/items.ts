@@ -80,7 +80,7 @@ const STATIC_ITEMS: ItemDef[] = [
     id: "fiber",
     name: "Plant Fiber",
     category: "resource",
-    description: "Tough green fiber gathered from wild grass and bushes.",
+    description: "Tough green fiber gathered by cutting wild weeds on the farm (0 energy) or felling trees.",
     sellPrice: 3,
     maxStack: 99,
     icon: { sheet: "resources", col: 3, row: 4 },
@@ -295,7 +295,7 @@ const STATIC_ITEMS: ItemDef[] = [
     id: "scarecrow",
     name: "Scarecrow",
     category: "placeable",
-    description: "A cheerful guardian that watches over nearby crops.",
+    description: "Protects planted crops within an 8-tile radius from hungry crows! Press F to inspect.",
     sellPrice: 35,
     maxStack: 10,
     icon: { sheet: "decor", col: 1, row: 0 }, // Scarecrows frame 0

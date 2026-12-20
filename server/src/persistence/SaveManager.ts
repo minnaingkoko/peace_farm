@@ -54,6 +54,7 @@ export interface FarmSaveData {
     hp: number;
     maxHp: number;
     variant: number;
+    crowsScared?: number;
     chestId: string;
     itemId: string;
   }>;
@@ -136,6 +137,7 @@ export function serializeFarm(
       hp: o.hp,
       maxHp: o.maxHp,
       variant: o.variant,
+      crowsScared: o.crowsScared || 0,
       chestId: o.chestId,
       itemId: o.itemId,
     });
@@ -290,6 +292,7 @@ export function hydrateFarmState(
     obj.hp = o.hp;
     obj.maxHp = o.maxHp;
     obj.variant = o.variant || 0;
+    obj.crowsScared = o.crowsScared || 0;
     obj.chestId = o.chestId || "";
     obj.itemId = o.itemId || "";
     state.worldObjects.set(o.id, obj);

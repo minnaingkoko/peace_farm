@@ -63,6 +63,7 @@ export class WorldObjectState extends Schema {
   @type("number") hp: number = 4;
   @type("number") maxHp: number = 4;
   @type("number") variant: number = 0;
+  @type("number") crowsScared: number = 0;
   @type("string") chestId: string = "";
   @type("string") itemId: string = "";
 }
