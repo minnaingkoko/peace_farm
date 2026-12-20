@@ -103,6 +103,69 @@ export function hasSavedFarm(roomCode: string): boolean {
   return fs.existsSync(getSavePath(clean));
 }
 
+export interface SavedFarmSummary {
+  roomCode: string;
+  farmName: string;
+  day: number;
+  season: Season;
+  year: number;
+  gold: number;
+  savedAt: number;
+  playerNames: string[];
+}
+
+export function listSavedFarms(): SavedFarmSummary[] {
+  ensureSaveDir();
+  const out: SavedFarmSummary[] = [];
+  try {
+    const files = fs.readdirSync(SAVE_DIR);
+    for (const file of files) {
+      if (!file.endsWith(".json")) continue;
+      const fullPath = path.join(SAVE_DIR, file);
+      try {
+        const raw = fs.readFileSync(fullPath, "utf-8");
+        const parsed = JSON.parse(raw) as Partial<FarmSaveData>;
+        if (!parsed || parsed.version !== 1) continue;
+        const code = sanitizeRoomCode(parsed.roomCode || file.replace(/\.json$/i, ""));
+        if (!code) continue;
+        const stat = fs.statSync(fullPath);
+        const playerNames = Object.values(parsed.playerProfiles || {})
+          .map((p) => p?.name)
+          .filter((n): n is string => typeof n === "string" && n.trim().length > 0);
+        out.push({
+          roomCode: code,
+          farmName: parsed.farmName || "Meadowbrook Farm",
+          day: parsed.day || 1,
+          season: (parsed.season as Season) || "spring",
+          year: parsed.year || 1,
+          gold: typeof parsed.gold === "number" ? parsed.gold : 200,
+          savedAt: typeof parsed.savedAt === "number" ? parsed.savedAt : stat.mtimeMs,
+          playerNames,
+        });
+      } catch {
+        // skip unreadable/corrupt json file
+      }
+    }
+  } catch {
+    // ignore dir read errors
+  }
+  out.sort((a, b) => b.savedAt - a.savedAt);
+  return out;
+}
+
+export function deleteSavedFarm(roomCode: string): boolean {
+  const clean = sanitizeRoomCode(roomCode);
+  if (!clean) return false;
+  const filePath = getSavePath(clean);
+  if (!fs.existsSync(filePath)) return false;
+  try {
+    fs.unlinkSync(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function serializeFarm(
   state: FarmRoomState,
   shippingBin: Map<string, number>,

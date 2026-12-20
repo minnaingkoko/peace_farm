@@ -123,10 +123,12 @@ export class FarmRoom extends Room {
   private autoSaveAccumMs = 0;
 
   onCreate(options: JoinOptions): void {
+    // Generous 20s seat reservation window prevents local browser tab/handshake timeouts (ServerError 524)
+    this.seatReservationTimeout = 20;
+
     const code = sanitizeRoomCode(options.roomCode || this.generateCode());
     this.state.roomCode = code;
     this.state.farmName = (options.farmName || "Meadowbrook Farm").slice(0, 28);
-    this.setMetadata({ roomCode: code, farmName: this.state.farmName });
 
     // Load saved farm from disk if it exists, else generate fresh starter world!
     const saved = loadFarmFromDisk(code);
@@ -147,6 +149,8 @@ export class FarmRoom extends Room {
       saveFarmToDisk(this.state, this.shippingBin, this.playerProfiles);
       console.log(`[FarmRoom] Created new farm ${code}`);
     }
+
+    this.syncRoomMetadata();
 
     this.registerMessageHandlers();
 
@@ -221,7 +225,7 @@ export class FarmRoom extends Room {
       this.playerProfiles.set(p.playerId, extractPlayerProfile(p));
     }
     try {
-      await this.allowReconnection(client, 20);
+      await this.allowReconnection(client, 60);
     } catch {
       this.cleanupPlayer(client.sessionId);
     }
@@ -265,6 +269,17 @@ export class FarmRoom extends Room {
       out += chars[Math.floor(Math.random() * chars.length)];
     }
     return out;
+  }
+
+  private syncRoomMetadata(): void {
+    this.setMetadata({
+      roomCode: this.state.roomCode,
+      farmName: this.state.farmName,
+      day: this.state.day,
+      season: this.state.season,
+      year: this.state.year,
+      gold: this.state.gold,
+    });
   }
 
   private updatePlayerCounts(): void {
@@ -2093,8 +2108,9 @@ export class FarmRoom extends Room {
     });
     this.updatePlayerCounts();
 
-    // 8. Persist save to disk immediately!
+    // 8. Persist save to disk immediately & update live room listing metadata!
     saveFarmToDisk(this.state, this.shippingBin, this.playerProfiles);
+    this.syncRoomMetadata();
 
     const payload: DaySummaryPayload = {
       completedDay,

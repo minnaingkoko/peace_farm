@@ -19,6 +19,19 @@ export interface SavedLocalProfile {
   lastRoomCode?: string;
 }
 
+export interface FarmSummaryDTO {
+  roomCode: string;
+  farmName: string;
+  day: number;
+  season: string;
+  year: number;
+  gold: number;
+  savedAt: number;
+  playerNames: string[];
+  live: boolean;
+  playerCount: number;
+}
+
 export function getOrCreatePlayerId(): string {
   // Prefer sessionStorage so two tabs on the same browser get distinct identities for local co-op testing,
   // while a normal single-tab refresh preserves the player's identity!
@@ -109,6 +122,29 @@ export class NetworkManager {
     const res = await fetch(`${getServerBaseUrl()}/api/rooms/${encodeURIComponent(clean)}`);
     if (!res.ok) return { exists: false, live: false, saved: false };
     return res.json();
+  }
+
+  public async listFarms(): Promise<FarmSummaryDTO[]> {
+    try {
+      const res = await fetch(`${getServerBaseUrl()}/api/farms`);
+      if (!res.ok) return [];
+      const data = (await res.json()) as { farms?: FarmSummaryDTO[] };
+      return Array.isArray(data.farms) ? data.farms : [];
+    } catch {
+      return [];
+    }
+  }
+
+  public async deleteFarm(code: string): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      const res = await fetch(`${getServerBaseUrl()}/api/farms/${encodeURIComponent(clean)}`, {
+        method: "DELETE",
+      });
+      return (await res.json()) as { ok: boolean; error?: string };
+    } catch {
+      return { ok: false, error: "Could not reach server." };
+    }
   }
 
   public async hostFarm(opts: {
@@ -215,6 +251,18 @@ export class NetworkManager {
     if (!this.lastConnectOpts || this.reconnecting || this.isConnected) return this.isConnected;
     this.reconnecting = true;
     try {
+      // First try instant Colyseus seat resumption if the room is still alive in allowReconnection(60s)!
+      const token = this.room?.reconnectionToken;
+      if (token) {
+        try {
+          const resumed = await this.client.reconnect(token);
+          this.bindRoomInstance(resumed);
+          this.onReconnected?.();
+          return true;
+        } catch {
+          // Server likely restarted or seat expired -> cleanly rejoin saved farm code below!
+        }
+      }
       await this.connectToFarm(this.lastConnectOpts);
       this.onReconnected?.();
       return true;
@@ -223,6 +271,31 @@ export class NetworkManager {
     } finally {
       this.reconnecting = false;
     }
+  }
+
+  private bindRoomInstance(room: Room<any>): void {
+    this.room = room;
+    this.callbacks = Callbacks.get(room);
+    room.onMessage("effect", (fx: EffectBroadcast) => this.onEffect?.(fx));
+    room.onMessage("chat", (msg: ChatBroadcast) => this.onChat?.(msg));
+    room.onMessage("toast", (t: { text: string; kind: "info" | "error" | "good" }) => this.onToast?.(t));
+    room.onMessage("open_chest", (d: { chestId: string }) => this.onOpenChest?.(d.chestId));
+    room.onMessage("open_shop", (d: { npcId: string; role: string; name: string; greeting: string }) =>
+      this.onOpenShop?.(d)
+    );
+    room.onMessage("shipping_bin_state", (payload: ShippingBinPayload) => this.onShippingBinState?.(payload));
+    room.onMessage("open_mailbox", (payload: MailboxPayload) => this.onOpenMailbox?.(payload));
+    room.onMessage("inspect_note", (note: { title: string; text: string; icon?: string }) => this.onInspectNote?.(note));
+    room.onMessage("fish_offer", (offer: FishingBiteOffer) => this.onFishOffer?.(offer));
+    room.onMessage("day_summary", (summary: DaySummaryPayload) => this.onDaySummary?.(summary));
+    room.onMessage("day_started", (info: any) => this.onDayStarted?.(info));
+    room.onMessage("sleep_tuck_in", (info: any) => this.onSleepTuckIn?.(info || {}));
+    room.onMessage("sleep_cancel", () => this.onSleepCancel?.());
+    room.onMessage("save_export", (data: unknown) => this.onSaveExport?.(data));
+    room.onLeave((code) => {
+      if (this.intentionalLeave) return;
+      this.onDisconnected?.(code);
+    });
   }
 
   public get sessionId(): string {

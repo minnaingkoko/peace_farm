@@ -1061,8 +1061,20 @@ export class WorldScene extends Phaser.Scene {
     } else if (obj.kind === "chest") {
       sp = this.add.sprite(px, py - 4, "prop_chest_anim", 0).setOrigin(0.5, 0.75).setDepth(depth);
     } else if (obj.kind === "basic_sprinkler" || obj.kind === "quality_sprinkler") {
-      const frame = obj.kind === "quality_sprinkler" ? 2 : 8;
-      sp = this.add.sprite(px, py - 5, "icon_resources", frame).setOrigin(0.5, 0.7).setDepth(depth);
+      // Real Kenmi animated bubbling water-fountain sprinkler (replaces Copper/Iron ingot sprites!)
+      const isQuality = obj.kind === "quality_sprinkler";
+      sp = this.add
+        .sprite(px, py + 1, "prop_fountain_anim", 0)
+        .play("fountain_splash")
+        .setOrigin(0.5, 0.88)
+        .setScale(isQuality ? 0.58 : 0.50)
+        .setTint(isQuality ? 0xe0f2ff : 0xf0c29e)
+        .setDepth(depth);
+      const shadow = this.add
+        .ellipse(px, py - 1, isQuality ? 16 : 14, 5, 0x162410, 0.28)
+        .setDepth(depth - 1);
+      this.worldObjs.set(id, { sprite: sp, shadow, kind: obj.kind, tx: obj.tx, ty: obj.ty });
+      return;
     } else if (obj.kind === "scarecrow") {
       sp = this.add.sprite(px, py, "scarecrows_sheet", 0).setOrigin(0.5, 0.85).setDepth(depth);
     } else if (obj.kind === "campfire") {
@@ -1167,7 +1179,18 @@ export class WorldScene extends Phaser.Scene {
         frame = 0;
       }
     }
-    const sp = this.add.sprite(drop.x, drop.y - 9, tex, frame).setScale(0.72).setDepth(drop.y);
+    const isSprinkler = drop.itemId === "basic_sprinkler" || drop.itemId === "quality_sprinkler";
+    let sp: Phaser.GameObjects.Sprite;
+    if (isSprinkler) {
+      sp = this.add
+        .sprite(drop.x, drop.y - 9, "prop_fountain_anim", 0)
+        .setOrigin(0.5, 0.78)
+        .setScale(drop.itemId === "quality_sprinkler" ? 0.46 : 0.40)
+        .setTint(drop.itemId === "quality_sprinkler" ? 0xe0f2ff : 0xf0c29e)
+        .setDepth(drop.y);
+    } else {
+      sp = this.add.sprite(drop.x, drop.y - 9, tex, frame).setScale(0.72).setDepth(drop.y);
+    }
     // Single physical hop-and-land onto the ground (no endless floating!)
     this.tweens.add({
       targets: sp,
@@ -1661,6 +1684,39 @@ export class WorldScene extends Phaser.Scene {
           this.cursorGraphics.fillCircle(cx, cy, rad);
           this.cursorGraphics.lineStyle(1.2, 0xffe478, 0.6);
           this.cursorGraphics.strokeCircle(cx, cy, rad);
+        }
+
+        // Stardew-style morning watering-range preview when holding a Sprinkler on the Farm!
+        if (
+          (def.placeableKind === "basic_sprinkler" || def.placeableKind === "quality_sprinkler") &&
+          this.currentZone === "farm"
+        ) {
+          const offsets: Array<[number, number]> =
+            def.placeableKind === "basic_sprinkler"
+              ? [
+                  [0, -1],
+                  [0, 1],
+                  [-1, 0],
+                  [1, 0],
+                ]
+              : [
+                  [-1, -1],
+                  [0, -1],
+                  [1, -1],
+                  [-1, 0],
+                  [1, 0],
+                  [-1, 1],
+                  [0, 1],
+                  [1, 1],
+                ];
+          this.cursorGraphics.fillStyle(0x69ceff, 0.24);
+          this.cursorGraphics.lineStyle(1, 0x8be2ff, 0.8);
+          for (const [ox, oy] of offsets) {
+            const wx = (tx + ox) * TILE_SIZE;
+            const wy = (ty + oy) * TILE_SIZE;
+            this.cursorGraphics.fillRect(wx + 1, wy + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+            this.cursorGraphics.strokeRect(wx + 1.5, wy + 1.5, TILE_SIZE - 3, TILE_SIZE - 3);
+          }
         }
 
         this.cursorGraphics.lineStyle(1, strokeCol, 0.85);

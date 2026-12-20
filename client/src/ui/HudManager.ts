@@ -517,6 +517,9 @@ export class HudManager {
         } else if (this.activeModal.type !== "none" && this.activeModal.type !== "day_summary") {
           audioManager.playSfx("menu_close", 0.55);
           this.setModal({ type: "none" });
+        } else if (this.activeModal.type === "none") {
+          audioManager.playSfx("menu_open", 0.55);
+          this.setModal({ type: "settings", tab: "audio" });
         }
         return;
       }
@@ -1710,14 +1713,17 @@ export class HudManager {
     } else if (tab === "save") {
       bodyHtml = `
         <p style="font-size:11px;color:#5c3e26;margin:0 0 12px;">
-          Your farm auto-saves on the server every minute and every night. You can also export a local <code>.json</code> backup anytime or restore one into this room!
+          Your farm ID is saved permanently on disk (auto-saved every minute and every night). You can switch to another saved farm or export a local <code>.json</code> backup anytime!
         </p>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
           <button class="pixel-btn green" id="btn-export-save">Export Farm Save (.json)</button>
           <label class="pixel-btn secondary" style="display:inline-flex;align-items:center;cursor:pointer;">
             Import Farm Save (.json)
             <input type="file" id="inp-import-save" accept=".json" style="display:none;" />
           </label>
+        </div>
+        <div style="border-top:1px dashed #9e6238;padding-top:10px;">
+          <button class="pixel-btn secondary" id="btn-switch-farm">Return to Lobby &amp; Saved Farms</button>
         </div>
       `;
     } else {
@@ -1775,6 +1781,11 @@ export class HudManager {
     });
     this.modalHost.querySelector("#btn-export-save")?.addEventListener("click", () => {
       this.net.sendExportSave();
+    });
+    this.modalHost.querySelector("#btn-switch-farm")?.addEventListener("click", () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("farm");
+      window.location.href = url.toString();
     });
     this.modalHost.querySelector<HTMLInputElement>("#inp-import-save")?.addEventListener("change", async (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
