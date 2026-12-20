@@ -98,14 +98,11 @@ export function renderItemIconHtml(itemId: string, sizePx = 32): string {
     return `<span class="px-icon" style="width:${sizePx}px;height:${sizePx}px;background-image:url('/assets/sprites/outdoor_decor/Scarecrows.png');background-size:${160 * scale}px ${32 * scale}px;background-position:0 0;"></span>`;
   }
 
-  // Real Kenmi bubbling stone water-fountain sprinkler icons (256x48 sheet = 8 frames of 32x48; replaces plain Copper/Iron bars!)
+  // Custom crisp 32x32 pixel-art farm sprinkler icons (Copper Basic & Gold/Silver Quality)
   if (itemId === "basic_sprinkler" || itemId === "quality_sprinkler") {
-    const scale = sizePx / 32;
-    const toneFilter =
-      itemId === "basic_sprinkler"
-        ? "filter:sepia(0.42) saturate(1.3) hue-rotate(-14deg);"
-        : "filter:brightness(1.08) saturate(1.25);";
-    return `<span class="px-icon" style="width:${sizePx}px;height:${sizePx}px;background-image:url('/assets/sprites/outdoor_decor/outdoor_decor_animations/other_animations/Fountain_Anim.png');background-size:${256 * scale}px ${48 * scale}px;background-position:0 ${-11 * scale}px;${toneFilter}"></span>`;
+    const file =
+      itemId === "basic_sprinkler" ? "Sprinkler_Basic_Icon.png" : "Sprinkler_Quality_Icon.png";
+    return `<span class="px-icon" style="width:${sizePx}px;height:${sizePx}px;background-image:url('/assets/sprites/outdoor_decor/${file}');background-size:contain;background-repeat:no-repeat;background-position:center;"></span>`;
   }
 
   const meta = SHEETS[def.icon.sheet] || SHEETS.resources;

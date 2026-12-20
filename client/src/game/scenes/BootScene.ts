@@ -209,6 +209,16 @@ export class BootScene extends Phaser.Scene {
       frameWidth: 32,
       frameHeight: 48,
     });
+    this.load.spritesheet("prop_sprinkler_basic", `${S}/outdoor_decor/Sprinkler_Basic_Anim.png`, {
+      frameWidth: 32,
+      frameHeight: 32,
+    });
+    this.load.spritesheet("prop_sprinkler_quality", `${S}/outdoor_decor/Sprinkler_Quality_Anim.png`, {
+      frameWidth: 32,
+      frameHeight: 32,
+    });
+    this.load.image("icon_sprinkler_basic", `${S}/outdoor_decor/Sprinkler_Basic_Icon.png`);
+    this.load.image("icon_sprinkler_quality", `${S}/outdoor_decor/Sprinkler_Quality_Icon.png`);
     this.load.spritesheet("prop_campfire_anim", `${S}/outdoor_decor/outdoor_decor_animations/other_animations/Campfire_Anim.png`, {
       frameWidth: 16,
       frameHeight: 32,
@@ -470,6 +480,17 @@ export class BootScene extends Phaser.Scene {
     safeAnim("windmill_spin", "windmill_sail_anim", 0, 3, 5);
     safeAnim("chimney_puff", "chimney_smoke", 0, 9, 6);
     safeAnim("fountain_splash", "prop_fountain_anim", 0, 7, 7);
+    const addSprinklerAnim = (key: string, tex: string) => {
+      if (this.anims.exists(key) || !this.textures.exists(tex)) return;
+      this.anims.create({
+        key,
+        frames: [0, 0, 1, 2, 3, 4, 3, 1].map((f) => ({ key: tex, frame: f })),
+        frameRate: 7,
+        repeat: -1,
+      });
+    };
+    addSprinklerAnim("sprinkler_basic_spray", "prop_sprinkler_basic");
+    addSprinklerAnim("sprinkler_quality_spray", "prop_sprinkler_quality");
     safeAnim("campfire_burn", "prop_campfire_anim", 0, 7, 8);
     safeAnim("fireplace_burn", "prop_fireplace_anim", 0, 7, 7);
     safeAnim("boat_bob", "prop_boat_anim", 0, 3, 3);

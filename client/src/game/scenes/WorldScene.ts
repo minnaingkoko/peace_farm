@@ -1061,17 +1061,18 @@ export class WorldScene extends Phaser.Scene {
     } else if (obj.kind === "chest") {
       sp = this.add.sprite(px, py - 4, "prop_chest_anim", 0).setOrigin(0.5, 0.75).setDepth(depth);
     } else if (obj.kind === "basic_sprinkler" || obj.kind === "quality_sprinkler") {
-      // Real Kenmi animated bubbling water-fountain sprinkler (replaces Copper/Iron ingot sprites!)
+      // Crisp 1:1 animated farming sprinkler (Copper Basic vs Gold/Silver Quality) with rhythmic water spray!
       const isQuality = obj.kind === "quality_sprinkler";
+      const texKey = isQuality ? "prop_sprinkler_quality" : "prop_sprinkler_basic";
+      const animKey = isQuality ? "sprinkler_quality_spray" : "sprinkler_basic_spray";
+      const startFrame = Math.abs((obj.tx * 3 + obj.ty * 5) % 8);
       sp = this.add
-        .sprite(px, py + 1, "prop_fountain_anim", 0)
-        .play("fountain_splash")
-        .setOrigin(0.5, 0.88)
-        .setScale(isQuality ? 0.58 : 0.50)
-        .setTint(isQuality ? 0xe0f2ff : 0xf0c29e)
+        .sprite(px, py - 1, texKey, 0)
+        .setOrigin(0.5, 26 / 32)
         .setDepth(depth);
+      sp.play({ key: animKey, startFrame });
       const shadow = this.add
-        .ellipse(px, py - 1, isQuality ? 16 : 14, 5, 0x162410, 0.28)
+        .ellipse(px, py - 1, 11, 4, 0x162410, 0.3)
         .setDepth(depth - 1);
       this.worldObjs.set(id, { sprite: sp, shadow, kind: obj.kind, tx: obj.tx, ty: obj.ty });
       return;
@@ -1182,11 +1183,11 @@ export class WorldScene extends Phaser.Scene {
     const isSprinkler = drop.itemId === "basic_sprinkler" || drop.itemId === "quality_sprinkler";
     let sp: Phaser.GameObjects.Sprite;
     if (isSprinkler) {
+      const iconKey = drop.itemId === "quality_sprinkler" ? "icon_sprinkler_quality" : "icon_sprinkler_basic";
       sp = this.add
-        .sprite(drop.x, drop.y - 9, "prop_fountain_anim", 0)
-        .setOrigin(0.5, 0.78)
-        .setScale(drop.itemId === "quality_sprinkler" ? 0.46 : 0.40)
-        .setTint(drop.itemId === "quality_sprinkler" ? 0xe0f2ff : 0xf0c29e)
+        .sprite(drop.x, drop.y - 9, iconKey)
+        .setOrigin(0.5, 0.82)
+        .setScale(0.52)
         .setDepth(drop.y);
     } else {
       sp = this.add.sprite(drop.x, drop.y - 9, tex, frame).setScale(0.72).setDepth(drop.y);
