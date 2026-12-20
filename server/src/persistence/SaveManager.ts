@@ -103,6 +103,46 @@ export function hasSavedFarm(roomCode: string): boolean {
   return fs.existsSync(getSavePath(clean));
 }
 
+export interface FarmFarmerSummary {
+  playerId: string;
+  name: string;
+  toolTier: number;
+  itemCount: number;
+  appearance: Appearance;
+  online: boolean;
+}
+
+export function summarizeProfile(prof: SavedPlayerProfile, online = false): FarmFarmerSummary {
+  const itemCount = Array.isArray(prof.inventory)
+    ? prof.inventory.filter((s) => s && s.itemId && s.qty > 0).length
+    : 0;
+  return {
+    playerId: prof.playerId,
+    name: prof.name || "Farmer",
+    toolTier: prof.toolTier ?? 0,
+    itemCount,
+    appearance: prof.appearance,
+    online,
+  };
+}
+
+export function getSavedFarmFarmers(roomCode: string): {
+  exists: boolean;
+  farmName: string;
+  farmers: FarmFarmerSummary[];
+} {
+  const saved = loadFarmFromDisk(roomCode);
+  if (!saved) return { exists: false, farmName: "", farmers: [] };
+  const farmers = Object.values(saved.playerProfiles || {})
+    .filter((p): p is SavedPlayerProfile => !!p && typeof p.playerId === "string" && p.playerId.length > 0)
+    .map((p) => summarizeProfile(p, false));
+  return {
+    exists: true,
+    farmName: saved.farmName || "Meadowbrook Farm",
+    farmers,
+  };
+}
+
 export interface SavedFarmSummary {
   roomCode: string;
   farmName: string;

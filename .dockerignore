@@ -1,7 +1,10 @@
 node_modules
-assets_raw
-server/saves
+**/node_modules
 client/dist
+server/saves
+assets_raw
 .git
 .DS_Store
 *.log
+.env
+.env.*

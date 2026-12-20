@@ -5,6 +5,8 @@ import { Server, WebSocketTransport, matchMaker } from "colyseus";
 import { FarmRoom } from "./rooms/FarmRoom.ts";
 import {
   deleteSavedFarm,
+  type FarmFarmerSummary,
+  getSavedFarmFarmers,
   hasSavedFarm,
   listSavedFarms,
   sanitizeRoomCode,
@@ -70,6 +72,7 @@ const gameServer = new Server({
             season?: string;
             year?: number;
             gold?: number;
+            playerNames?: string[];
           };
           const code = sanitizeRoomCode(meta.roomCode || "");
           if (!code) continue;
@@ -82,7 +85,7 @@ const gameServer = new Server({
             year: meta.year ?? prev?.year ?? 1,
             gold: meta.gold ?? prev?.gold ?? 200,
             savedAt: Date.now(),
-            playerNames: prev?.playerNames || [],
+            playerNames: meta.playerNames?.length ? meta.playerNames : prev?.playerNames || [],
             live: true,
             playerCount: r.clients || 0,
           });
@@ -96,6 +99,49 @@ const gameServer = new Server({
         return b.savedAt - a.savedAt;
       });
       res.json({ farms });
+    });
+
+    // List saved & online farmers on a specific farm so returning players can pick & reclaim their exact character!
+    app.get("/api/farms/:code/farmers", async (req, res) => {
+      const code = sanitizeRoomCode(req.params.code || "");
+      if (!code) {
+        res.status(400).json({ exists: false, roomCode: "", farmName: "", farmers: [] });
+        return;
+      }
+      const disk = getSavedFarmFarmers(code);
+      const byId = new Map<string, FarmFarmerSummary>();
+      for (const f of disk.farmers) {
+        byId.set(f.playerId, f);
+      }
+      let exists = disk.exists;
+      let farmName = disk.farmName;
+      try {
+        const liveRooms = await matchMaker.query({ name: "farm" });
+        const room = liveRooms.find(
+          (r) => sanitizeRoomCode((r.metadata as { roomCode?: string } | undefined)?.roomCode || "") === code
+        );
+        if (room) {
+          exists = true;
+          const meta = (room.metadata || {}) as {
+            farmName?: string;
+            farmers?: FarmFarmerSummary[];
+          };
+          if (meta.farmName) farmName = meta.farmName;
+          if (Array.isArray(meta.farmers)) {
+            for (const lf of meta.farmers) {
+              if (lf && lf.playerId) byId.set(lf.playerId, lf);
+            }
+          }
+        }
+      } catch {
+        // return disk farmers cleanly if matchMaker query fails
+      }
+      const farmers = Array.from(byId.values()).sort((a, b) => {
+        if (a.online !== b.online) return a.online ? 1 : -1; // Offline claimable farmers first
+        if (b.toolTier !== a.toolTier) return b.toolTier - a.toolTier;
+        return b.itemCount - a.itemCount;
+      });
+      res.json({ exists, roomCode: code, farmName: farmName || "Meadowbrook Farm", farmers });
     });
 
     app.delete("/api/farms/:code", async (req, res) => {

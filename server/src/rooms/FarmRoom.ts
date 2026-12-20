@@ -1,4 +1,4 @@
-import { Room, type Client } from "colyseus";
+import { Room, ServerError, type Client } from "colyseus";
 import {
   ANIMALS_CATALOG,
   CHEST_SIZE,
@@ -60,6 +60,8 @@ import {
   sanitizeRoomCode,
   saveFarmToDisk,
   serializeFarm,
+  summarizeProfile,
+  type FarmFarmerSummary,
   type FarmSaveData,
   type SavedPlayerProfile,
 } from "../persistence/SaveManager.ts";
@@ -86,6 +88,7 @@ interface JoinOptions {
   playerId?: string;
   name?: string;
   appearance?: Partial<Appearance>;
+  useSavedProfile?: boolean;
 }
 
 const ANIMAL_NAMES: Record<"chicken" | "cow" | "sheep", string[]> = {
@@ -100,6 +103,7 @@ export class FarmRoom extends Room {
 
   private shippingBin = new Map<string, number>();
   private playerProfiles = new Map<string, SavedPlayerProfile>();
+  private droppedSessionIds = new Set<string>();
   private activeFishingOffers = new Map<string, FishingBiteOffer>();
   private summaryPaused = false;
   private summaryReadyClients = new Set<string>();
@@ -160,13 +164,38 @@ export class FarmRoom extends Room {
 
   onJoin(client: Client, options: JoinOptions = {}): void {
     const playerId = (options.playerId || client.sessionId).slice(0, 48);
+
+    // Prevent two live clients from colliding on the same farmer identity!
+    // If an old session with the same playerId is only lingering in dropped reconnect grace, reclaim it cleanly.
+    let existingSid: string | null = null;
+    this.state.players.forEach((p, sid) => {
+      if (p.playerId === playerId && sid !== client.sessionId) {
+        existingSid = sid;
+      }
+    });
+    if (existingSid) {
+      if (this.droppedSessionIds.has(existingSid)) {
+        this.droppedSessionIds.delete(existingSid);
+        this.cleanupPlayer(existingSid, true);
+      } else {
+        throw new ServerError(
+          409,
+          "That farmer is already online on this farm! Pick another saved farmer or join as a New Farmer."
+        );
+      }
+    }
+
     const savedProf = this.playerProfiles.get(playerId);
 
     const player = new PlayerState();
     player.sessionId = client.sessionId;
     player.playerId = playerId;
 
-    const cleanName = (options.name || savedProf?.name || "Farmer").trim().slice(0, 18) || "Farmer";
+    const preferSaved = !!options.useSavedProfile && !!savedProf;
+    const rawName = preferSaved
+      ? savedProf.name || options.name || "Farmer"
+      : options.name || savedProf?.name || "Farmer";
+    const cleanName = rawName.trim().slice(0, 18) || "Farmer";
     player.name = cleanName;
 
     // Spawn at farm front yard
@@ -179,7 +208,9 @@ export class FarmRoom extends Room {
     player.anim = "idle";
     player.inBed = false;
 
-    const app = { ...DEFAULT_APPEARANCE, ...(savedProf?.appearance || {}), ...(options.appearance || {}) };
+    const app = preferSaved
+      ? { ...DEFAULT_APPEARANCE, ...(savedProf?.appearance || {}) }
+      : { ...DEFAULT_APPEARANCE, ...(savedProf?.appearance || {}), ...(options.appearance || {}) };
     player.appearance.hairStyle = Math.max(1, Math.min(6, Number(app.hairStyle) || 1));
     player.appearance.hairColor = app.hairColor || "Brown";
     player.appearance.shirtStyle = app.shirtStyle || "farmer";
@@ -209,11 +240,16 @@ export class FarmRoom extends Room {
     }
 
     this.state.players.set(client.sessionId, player);
+    this.playerProfiles.set(player.playerId, extractPlayerProfile(player));
     this.updatePlayerCounts();
+    this.syncRoomMetadata();
+    saveFarmToDisk(this.state, this.shippingBin, this.playerProfiles);
     this.broadcastChat({
       id: nextObjId("sys"),
       sender: "System",
-      text: `${player.name} joined ${this.state.farmName}!`,
+      text: savedProf
+        ? `${player.name} returned to ${this.state.farmName}!`
+        : `${player.name} joined ${this.state.farmName}!`,
       system: true,
       ts: Date.now(),
     });
@@ -224,14 +260,20 @@ export class FarmRoom extends Room {
     if (p) {
       this.playerProfiles.set(p.playerId, extractPlayerProfile(p));
     }
+    this.droppedSessionIds.add(client.sessionId);
+    this.syncRoomMetadata();
     try {
       await this.allowReconnection(client, 60);
+      this.droppedSessionIds.delete(client.sessionId);
+      this.syncRoomMetadata();
     } catch {
+      this.droppedSessionIds.delete(client.sessionId);
       this.cleanupPlayer(client.sessionId);
     }
   }
 
   onLeave(client: Client): void {
+    this.droppedSessionIds.delete(client.sessionId);
     this.cleanupPlayer(client.sessionId);
   }
 
@@ -242,22 +284,26 @@ export class FarmRoom extends Room {
     console.log(`[FarmRoom] Disposed & saved farm ${this.state.roomCode}`);
   }
 
-  private cleanupPlayer(sessionId: string): void {
+  private cleanupPlayer(sessionId: string, silent = false): void {
     const player = this.state.players.get(sessionId);
     if (!player) return;
+    this.droppedSessionIds.delete(sessionId);
     this.playerProfiles.set(player.playerId, extractPlayerProfile(player));
     const name = player.name;
     this.state.players.delete(sessionId);
     this.activeFishingOffers.delete(sessionId);
     this.summaryReadyClients.delete(sessionId);
     this.updatePlayerCounts();
-    this.broadcastChat({
-      id: nextObjId("sys"),
-      sender: "System",
-      text: `${name} left the farm.`,
-      system: true,
-      ts: Date.now(),
-    });
+    this.syncRoomMetadata();
+    if (!silent) {
+      this.broadcastChat({
+        id: nextObjId("sys"),
+        sender: "System",
+        text: `${name} left the farm.`,
+        system: true,
+        ts: Date.now(),
+      });
+    }
     saveFarmToDisk(this.state, this.shippingBin, this.playerProfiles);
     this.checkAllSleeping();
   }
@@ -272,6 +318,16 @@ export class FarmRoom extends Room {
   }
 
   private syncRoomMetadata(): void {
+    const merged = new Map<string, FarmFarmerSummary>();
+    this.playerProfiles.forEach((prof, pid) => {
+      merged.set(pid, summarizeProfile(prof, false));
+    });
+    this.state.players.forEach((p, sid) => {
+      const isOnline = !this.droppedSessionIds.has(sid);
+      merged.set(p.playerId, summarizeProfile(extractPlayerProfile(p), isOnline));
+    });
+    const farmers = Array.from(merged.values());
+    const playerNames = farmers.map((f) => f.name);
     this.setMetadata({
       roomCode: this.state.roomCode,
       farmName: this.state.farmName,
@@ -279,6 +335,8 @@ export class FarmRoom extends Room {
       season: this.state.season,
       year: this.state.year,
       gold: this.state.gold,
+      playerNames,
+      farmers,
     });
   }
 

@@ -11,12 +11,22 @@ import type {
 } from "@farm/shared";
 
 const PLAYER_ID_KEY = "meadowbrook_player_id";
+const FARM_PLAYER_IDS_KEY = "meadowbrook_farm_player_ids";
 const PROFILE_KEY = "meadowbrook_profile";
 
 export interface SavedLocalProfile {
   name: string;
   appearance: Appearance;
   lastRoomCode?: string;
+}
+
+export interface FarmFarmerSummaryDTO {
+  playerId: string;
+  name: string;
+  toolTier: number;
+  itemCount: number;
+  appearance: Appearance;
+  online: boolean;
 }
 
 export interface FarmSummaryDTO {
@@ -32,18 +42,80 @@ export interface FarmSummaryDTO {
   playerCount: number;
 }
 
-export function getOrCreatePlayerId(): string {
-  // Prefer sessionStorage so two tabs on the same browser get distinct identities for local co-op testing,
-  // while a normal single-tab refresh preserves the player's identity!
-  let id = sessionStorage.getItem(PLAYER_ID_KEY);
-  if (!id) {
-    id =
-      typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-    sessionStorage.setItem(PLAYER_ID_KEY, id);
+export function generatePlayerId(): string {
+  return typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function isGuestTabMode(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).get("guest") === "1";
+  } catch {
+    return false;
   }
-  return id;
+}
+
+export function getOrCreatePlayerId(): string {
+  // Optional ?guest=1 query param keeps an isolated sessionStorage identity for 2-tab local co-op testing.
+  if (isGuestTabMode()) {
+    let sid = sessionStorage.getItem(PLAYER_ID_KEY);
+    if (!sid) {
+      sid = generatePlayerId();
+      sessionStorage.setItem(PLAYER_ID_KEY, sid);
+    }
+    return sid;
+  }
+  // Persistent identity in localStorage so closing tabs or restarting the browser always resumes your farmer!
+  try {
+    let id = localStorage.getItem(PLAYER_ID_KEY);
+    if (!id) {
+      id = sessionStorage.getItem(PLAYER_ID_KEY) || generatePlayerId();
+      localStorage.setItem(PLAYER_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    let sid = sessionStorage.getItem(PLAYER_ID_KEY);
+    if (!sid) {
+      sid = generatePlayerId();
+      sessionStorage.setItem(PLAYER_ID_KEY, sid);
+    }
+    return sid;
+  }
+}
+
+export function getRememberedPlayerIdForFarm(roomCode: string): string | null {
+  if (isGuestTabMode()) return sessionStorage.getItem(PLAYER_ID_KEY);
+  const clean = roomCode.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!clean) return null;
+  try {
+    const raw = localStorage.getItem(FARM_PLAYER_IDS_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, string>;
+    return typeof map[clean] === "string" && map[clean].length > 0 ? map[clean] : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberPlayerIdForFarm(roomCode: string, playerId: string): void {
+  if (!playerId) return;
+  if (isGuestTabMode()) {
+    sessionStorage.setItem(PLAYER_ID_KEY, playerId);
+    return;
+  }
+  const clean = roomCode.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  try {
+    localStorage.setItem(PLAYER_ID_KEY, playerId);
+    if (clean) {
+      const raw = localStorage.getItem(FARM_PLAYER_IDS_KEY);
+      const map: Record<string, string> = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+      map[clean] = playerId;
+      localStorage.setItem(FARM_PLAYER_IDS_KEY, JSON.stringify(map));
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function loadLocalProfile(): SavedLocalProfile | null {
@@ -102,8 +174,10 @@ export class NetworkManager {
   private lastConnectOpts: {
     roomCode: string;
     farmName?: string;
+    playerId?: string;
     name: string;
     appearance: Appearance;
+    useSavedProfile?: boolean;
   } | null = null;
   private reconnecting = false;
   private intentionalLeave = false;
@@ -147,16 +221,43 @@ export class NetworkManager {
     }
   }
 
+  public async getFarmFarmers(
+    code: string
+  ): Promise<{ exists: boolean; roomCode: string; farmName: string; farmers: FarmFarmerSummaryDTO[] }> {
+    const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!clean) return { exists: false, roomCode: "", farmName: "", farmers: [] };
+    try {
+      const res = await fetch(`${getServerBaseUrl()}/api/farms/${encodeURIComponent(clean)}/farmers`);
+      if (!res.ok) return { exists: false, roomCode: clean, farmName: "", farmers: [] };
+      const data = (await res.json()) as {
+        exists?: boolean;
+        roomCode?: string;
+        farmName?: string;
+        farmers?: FarmFarmerSummaryDTO[];
+      };
+      return {
+        exists: !!data.exists,
+        roomCode: data.roomCode || clean,
+        farmName: data.farmName || "Meadowbrook Farm",
+        farmers: Array.isArray(data.farmers) ? data.farmers : [],
+      };
+    } catch {
+      return { exists: false, roomCode: clean, farmName: "", farmers: [] };
+    }
+  }
+
   public async hostFarm(opts: {
     farmName: string;
     name: string;
     appearance: Appearance;
     roomCode?: string;
+    playerId?: string;
   }): Promise<Room<any>> {
     const code = (opts.roomCode || this.generateLocalCode()).toUpperCase().replace(/[^A-Z0-9]/g, "");
     return this.connectToFarm({
       roomCode: code,
       farmName: opts.farmName,
+      playerId: opts.playerId,
       name: opts.name,
       appearance: opts.appearance,
     });
@@ -166,6 +267,8 @@ export class NetworkManager {
     roomCode: string;
     name: string;
     appearance: Appearance;
+    playerId?: string;
+    useSavedProfile?: boolean;
   }): Promise<Room<any>> {
     const clean = opts.roomCode.toUpperCase().replace(/[^A-Z0-9]/g, "");
     const status = await this.checkRoom(clean);
@@ -174,18 +277,21 @@ export class NetworkManager {
     }
     return this.connectToFarm({
       roomCode: clean,
+      playerId: opts.playerId,
       name: opts.name,
       appearance: opts.appearance,
+      useSavedProfile: opts.useSavedProfile,
     });
   }
 
   private async connectToFarm(opts: {
     roomCode: string;
     farmName?: string;
+    playerId?: string;
     name: string;
     appearance: Appearance;
+    useSavedProfile?: boolean;
   }): Promise<Room<any>> {
-    this.lastConnectOpts = { ...opts };
     if (this.room) {
       this.intentionalLeave = true;
       try {
@@ -196,17 +302,21 @@ export class NetworkManager {
       this.intentionalLeave = false;
     }
 
-    const playerId = getOrCreatePlayerId();
+    const playerId =
+      opts.playerId || getRememberedPlayerIdForFarm(opts.roomCode) || getOrCreatePlayerId();
+    this.lastConnectOpts = { ...opts, playerId, useSavedProfile: true };
+
     const room = await this.client.joinOrCreate("farm", {
       roomCode: opts.roomCode,
       farmName: opts.farmName,
       playerId,
       name: opts.name,
       appearance: opts.appearance,
+      useSavedProfile: !!opts.useSavedProfile,
     });
 
-    this.room = room;
-    this.callbacks = Callbacks.get(room);
+    this.bindRoomInstance(room);
+    rememberPlayerIdForFarm(opts.roomCode, playerId);
 
     saveLocalProfile({
       name: opts.name,
@@ -222,27 +332,6 @@ export class NetworkManager {
     } catch {
       // ignore
     }
-
-    room.onMessage("effect", (fx: EffectBroadcast) => this.onEffect?.(fx));
-    room.onMessage("chat", (msg: ChatBroadcast) => this.onChat?.(msg));
-    room.onMessage("toast", (t: { text: string; kind: "info" | "error" | "good" }) => this.onToast?.(t));
-    room.onMessage("open_chest", (d: { chestId: string }) => this.onOpenChest?.(d.chestId));
-    room.onMessage("open_shop", (d: { npcId: string; role: string; name: string; greeting: string }) =>
-      this.onOpenShop?.(d)
-    );
-    room.onMessage("shipping_bin_state", (payload: ShippingBinPayload) => this.onShippingBinState?.(payload));
-    room.onMessage("open_mailbox", (payload: MailboxPayload) => this.onOpenMailbox?.(payload));
-    room.onMessage("inspect_note", (note: { title: string; text: string; icon?: string }) => this.onInspectNote?.(note));
-    room.onMessage("fish_offer", (offer: FishingBiteOffer) => this.onFishOffer?.(offer));
-    room.onMessage("day_summary", (summary: DaySummaryPayload) => this.onDaySummary?.(summary));
-    room.onMessage("day_started", (info: any) => this.onDayStarted?.(info));
-    room.onMessage("sleep_tuck_in", (info: any) => this.onSleepTuckIn?.(info || {}));
-    room.onMessage("sleep_cancel", () => this.onSleepCancel?.());
-    room.onMessage("save_export", (data: unknown) => this.onSaveExport?.(data));
-    room.onLeave((code) => {
-      if (this.intentionalLeave) return;
-      this.onDisconnected?.(code);
-    });
 
     return room;
   }

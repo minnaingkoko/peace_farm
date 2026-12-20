@@ -10,7 +10,15 @@ import {
   type Appearance,
 } from "@farm/shared";
 import { getAppearanceLayerPaths } from "../game/assets/playerAssetPaths.ts";
-import { loadLocalProfile, type FarmSummaryDTO, type NetworkManager } from "../net/NetworkManager.ts";
+import {
+  generatePlayerId,
+  getOrCreatePlayerId,
+  getRememberedPlayerIdForFarm,
+  loadLocalProfile,
+  type FarmFarmerSummaryDTO,
+  type FarmSummaryDTO,
+  type NetworkManager,
+} from "../net/NetworkManager.ts";
 import { audioManager } from "../audio/AudioManager.ts";
 import { renderUiSpriteHtml } from "./itemIcon.ts";
 
@@ -27,6 +35,13 @@ export class LobbyModal {
   private farms: FarmSummaryDTO[] = [];
   private lastRoomCode = "";
   private errorEl!: HTMLDivElement;
+  private farmerPickState: {
+    roomCode: string;
+    farmName: string;
+    farmers: FarmFarmerSummaryDTO[];
+    matchedOnline: boolean;
+    returnTab: "resume" | "join";
+  } | null = null;
 
   private net: NetworkManager;
   private onJoined: () => void;
@@ -180,6 +195,8 @@ export class LobbyModal {
               </p>
             </div>
 
+            <div id="pane-farmer-pick" class="hidden"></div>
+
             <div class="lobby-error hidden" id="lb-error"></div>
           </div>
 
@@ -255,12 +272,14 @@ export class LobbyModal {
 
     const switchTab = (next: "resume" | "host" | "join") => {
       this.mode = next;
+      this.farmerPickState = null;
       tabResume.className = `pixel-btn ${next === "resume" ? "active" : "secondary"}`;
       tabHost.className = `pixel-btn ${next === "host" ? "active" : "secondary"}`;
       tabJoin.className = `pixel-btn ${next === "join" ? "active" : "secondary"}`;
       paneResume.classList.toggle("hidden", next !== "resume");
       paneHost.classList.toggle("hidden", next !== "host");
       paneJoin.classList.toggle("hidden", next !== "join");
+      this.root.querySelector("#pane-farmer-pick")?.classList.add("hidden");
       this.setError("");
     };
 
@@ -308,16 +327,7 @@ export class LobbyModal {
         this.setError("Please enter a 6-character Farm Room Code.");
         return;
       }
-      const name = this.playerName.trim() || "Farmer";
-      this.setBusy(true);
-      try {
-        await this.net.joinFarm({ roomCode: code, name, appearance: this.appearance });
-        this.destroy();
-        this.onJoined();
-      } catch (err) {
-        this.setError(err instanceof Error ? err.message : "Could not join farm.");
-        this.setBusy(false);
-      }
+      await this.beginResumeOrJoin(code, false, "join");
     });
 
     this.root.querySelector("#btn-credits")?.addEventListener("click", () => {
@@ -401,6 +411,14 @@ export class LobbyModal {
           : isLast
           ? `<span class="farm-badge recent">Last Played</span>`
           : `<span class="farm-badge saved">${formatAge(f.savedAt)}</span>`;
+        const uniqueNames = Array.from(new Set(f.playerNames)).slice(0, 3);
+        const farmersLine =
+          uniqueNames.length > 0
+            ? `<div class="saved-farm-farmers">
+                <span>Farmers: ${this.escapeAttr(uniqueNames.join(", "))}${f.playerNames.length > 3 ? "…" : ""}</span>
+                <button type="button" class="link-pick-farmer" data-pick-code="${this.escapeAttr(f.roomCode)}">Pick Farmer</button>
+              </div>`
+            : "";
         return `
           <div class="saved-farm-row ${isLast ? "is-last" : ""}">
             <div class="saved-farm-info">
@@ -412,6 +430,7 @@ export class LobbyModal {
               <div class="saved-farm-meta">
                 ${seasonCap} · Day ${f.day}, Y${f.year} · ${f.gold}g
               </div>
+              ${farmersLine}
             </div>
             <div class="saved-farm-actions">
               <button class="pixel-btn small green" data-resume-code="${this.escapeAttr(f.roomCode)}">Resume</button>
@@ -432,16 +451,17 @@ export class LobbyModal {
         if (!code) return;
         audioManager.unlock();
         audioManager.playSfx("ui_confirm", 0.7);
-        const name = this.playerName.trim() || "Farmer";
-        this.setBusy(true);
-        try {
-          await this.net.joinFarm({ roomCode: code, name, appearance: this.appearance });
-          this.destroy();
-          this.onJoined();
-        } catch (err) {
-          this.setError(err instanceof Error ? err.message : "Could not resume farm.");
-          this.setBusy(false);
-        }
+        await this.beginResumeOrJoin(code, false, "resume");
+      });
+    });
+
+    listEl.querySelectorAll<HTMLButtonElement>("[data-pick-code]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const code = btn.dataset.pickCode || "";
+        if (!code) return;
+        audioManager.unlock();
+        audioManager.playSfx("ui_hover", 0.6);
+        await this.beginResumeOrJoin(code, true, "resume");
       });
     });
 
@@ -475,10 +495,218 @@ export class LobbyModal {
     });
   }
 
-  private setBusy(busy: boolean): void {
-    this.root.querySelectorAll<HTMLButtonElement>("#btn-host-go, #btn-join-go, [data-resume-code]").forEach((b) => {
-      b.disabled = busy;
+  private async beginResumeOrJoin(
+    rawCode: string,
+    forcePicker: boolean,
+    returnTab: "resume" | "join"
+  ): Promise<void> {
+    const code = rawCode.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!code) return;
+    this.setBusy(true);
+    try {
+      const info = await this.net.getFarmFarmers(code);
+      if (!info.exists) {
+        this.setError(`No farm found with code "${code}". Double-check the code or Host a new farm!`);
+        this.setBusy(false);
+        return;
+      }
+
+      const preferredId = getRememberedPlayerIdForFarm(code) || getOrCreatePlayerId();
+      const matched = info.farmers.find((f) => f.playerId === preferredId);
+
+      // Fast 1-click auto-resume when this browser already matches an offline saved farmer on this farm!
+      if (!forcePicker && matched && !matched.online) {
+        await this.net.joinFarm({
+          roomCode: code,
+          playerId: matched.playerId,
+          name: matched.name,
+          appearance: matched.appearance,
+          useSavedProfile: true,
+        });
+        this.destroy();
+        this.onJoined();
+        return;
+      }
+
+      // Empty farm with no saved farmers yet -> join directly with left-panel character & persistent ID!
+      if (info.farmers.length === 0) {
+        const name = this.playerName.trim() || "Farmer";
+        await this.net.joinFarm({
+          roomCode: code,
+          playerId: preferredId,
+          name,
+          appearance: this.appearance,
+        });
+        this.destroy();
+        this.onJoined();
+        return;
+      }
+
+      // Otherwise show Stardew-style Saved Farmer Picker so players can reclaim their exact farmer (or create a new one)!
+      this.farmerPickState = {
+        roomCode: info.roomCode,
+        farmName: info.farmName,
+        farmers: info.farmers,
+        matchedOnline: !!(matched && matched.online),
+        returnTab,
+      };
+      this.setBusy(false);
+      this.renderFarmerPicker();
+    } catch (err) {
+      this.setError(err instanceof Error ? err.message : "Could not connect to farm.");
+      this.setBusy(false);
+    }
+  }
+
+  private renderFarmerPicker(): void {
+    const st = this.farmerPickState;
+    const pane = this.root.querySelector("#pane-farmer-pick") as HTMLDivElement | null;
+    if (!st || !pane) return;
+
+    this.root.querySelector("#pane-resume")?.classList.add("hidden");
+    this.root.querySelector("#pane-host")?.classList.add("hidden");
+    this.root.querySelector("#pane-join")?.classList.add("hidden");
+    pane.classList.remove("hidden");
+
+    const tierNames = ["Basic Tools", "Copper Tools", "Iron Tools", "Gold Tools"];
+    const hint = st.matchedOnline
+      ? "Your saved farmer is already In Game in another tab. Pick another farmer below or join as a New Farmer!"
+      : "Pick your saved farmer to keep your backpack, tools, and energy — or join as a New Farmer.";
+
+    pane.innerHTML = `
+      <div class="farmer-pick-head">
+        <div>
+          <div class="farmer-pick-title">Choose Your Farmer</div>
+          <div class="farmer-pick-sub">
+            ${this.escapeAttr(st.farmName)} <span class="saved-farm-code">${this.escapeAttr(st.roomCode)}</span>
+          </div>
+        </div>
+        <button class="pixel-btn small secondary" id="btn-pick-back" style="padding:3px 8px;font-size:10px;">Back</button>
+      </div>
+      <p class="farmer-pick-hint">${hint}</p>
+      <div class="farmer-pick-list">
+        ${st.farmers
+          .map(
+            (f, idx) => `
+          <div class="farmer-pick-row ${f.online ? "is-online" : ""}">
+            <canvas class="farmer-pick-avatar" data-farmer-idx="${idx}" width="32" height="32"></canvas>
+            <div class="farmer-pick-info">
+              <div class="farmer-pick-name">${this.escapeAttr(f.name)}</div>
+              <div class="farmer-pick-meta">${tierNames[f.toolTier] || "Basic Tools"} · ${f.itemCount} slots</div>
+            </div>
+            <div class="saved-farm-actions">
+              ${
+                f.online
+                  ? `<span class="farm-badge live">In Game</span>`
+                  : `<button class="pixel-btn small green" data-claim-idx="${idx}">Continue</button>`
+              }
+            </div>
+          </div>
+        `
+          )
+          .join("")}
+      </div>
+      <button class="pixel-btn secondary hud-btn-inline" id="btn-join-new-farmer" style="width:100%;margin-top:8px;justify-content:center;font-size:11px;padding:7px 10px;">
+        ${renderUiSpriteHtml("flower", 14)} <span>+ Join as New Farmer (${this.escapeAttr(this.playerName.trim() || "Farmer")})</span>
+      </button>
+    `;
+
+    // Render crisp pixel portraits for each saved farmer on the farm!
+    pane.querySelectorAll<HTMLCanvasElement>(".farmer-pick-avatar").forEach((cv) => {
+      const idx = Number(cv.dataset.farmerIdx);
+      const farmer = st.farmers[idx];
+      if (farmer) this.drawFarmerAvatar(cv, farmer.appearance);
     });
+
+    pane.querySelector("#btn-pick-back")?.addEventListener("click", () => {
+      audioManager.playSfx("ui_hover", 0.5);
+      const ret = st.returnTab;
+      this.farmerPickState = null;
+      pane.classList.add("hidden");
+      this.root.querySelector(`#pane-${ret}`)?.classList.remove("hidden");
+      this.setError("");
+    });
+
+    pane.querySelectorAll<HTMLButtonElement>("[data-claim-idx]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const idx = Number(btn.dataset.claimIdx);
+        const farmer = st.farmers[idx];
+        if (!farmer) return;
+        audioManager.unlock();
+        audioManager.playSfx("ui_confirm", 0.7);
+        this.setBusy(true);
+        try {
+          await this.net.joinFarm({
+            roomCode: st.roomCode,
+            playerId: farmer.playerId,
+            name: farmer.name,
+            appearance: farmer.appearance,
+            useSavedProfile: true,
+          });
+          this.destroy();
+          this.onJoined();
+        } catch (err) {
+          this.setError(err instanceof Error ? err.message : "Could not resume farmer.");
+          this.setBusy(false);
+        }
+      });
+    });
+
+    pane.querySelector("#btn-join-new-farmer")?.addEventListener("click", async () => {
+      audioManager.unlock();
+      audioManager.playSfx("ui_confirm", 0.7);
+      const name = this.playerName.trim() || "Farmer";
+      const freshId = generatePlayerId();
+      this.setBusy(true);
+      try {
+        await this.net.joinFarm({
+          roomCode: st.roomCode,
+          playerId: freshId,
+          name,
+          appearance: this.appearance,
+          useSavedProfile: false,
+        });
+        this.destroy();
+        this.onJoined();
+      } catch (err) {
+        this.setError(err instanceof Error ? err.message : "Could not join as new farmer.");
+        this.setBusy(false);
+      }
+    });
+  }
+
+  private drawFarmerAvatar(canvas: HTMLCanvasElement, appearance: Appearance): void {
+    const draw = () => {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, 32, 32);
+      const paths = getAppearanceLayerPaths({ ...DEFAULT_APPEARANCE, ...appearance });
+      for (const p of paths) {
+        const cached = this.loadedImgs.get(p);
+        if (cached && cached.complete && cached.naturalWidth > 0) {
+          ctx.drawImage(cached, 0, 3 * 64, 64, 64, -16, -13, 64, 64);
+        } else if (cached) {
+          cached.addEventListener("load", () => draw(), { once: true });
+        } else {
+          const img = new Image();
+          img.src = p;
+          img.addEventListener("load", () => draw(), { once: true });
+          this.loadedImgs.set(p, img);
+        }
+      }
+    };
+    draw();
+  }
+
+  private setBusy(busy: boolean): void {
+    this.root
+      .querySelectorAll<HTMLButtonElement>(
+        "#btn-host-go, #btn-join-go, [data-resume-code], [data-pick-code], [data-claim-idx], #btn-join-new-farmer"
+      )
+      .forEach((b) => {
+        b.disabled = busy;
+      });
     if (busy) this.setError("");
   }
 
