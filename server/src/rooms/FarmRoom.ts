@@ -89,7 +89,10 @@ interface JoinOptions {
   name?: string;
   appearance?: Partial<Appearance>;
   useSavedProfile?: boolean;
+  takeOver?: boolean;
 }
+
+const CLOSE_SESSION_REPLACED = 4010;
 
 const ANIMAL_NAMES: Record<"chicken" | "cow" | "sheep", string[]> = {
   chicken: ["Clucky", "Sunny", "Pip", "Nugget", "Feather", "Daisy", "Biscuit", "Mochi"],
@@ -165,8 +168,8 @@ export class FarmRoom extends Room {
   onJoin(client: Client, options: JoinOptions = {}): void {
     const playerId = (options.playerId || client.sessionId).slice(0, 48);
 
-    // Prevent two live clients from colliding on the same farmer identity!
-    // If an old session with the same playerId is only lingering in dropped reconnect grace, reclaim it cleanly.
+    // If a stale/dropped session (or your own browser taking over from another tab) holds this playerId,
+    // cleanly save its latest inventory, disconnect the old socket with code 4010, and hand control to the new client!
     let existingSid: string | null = null;
     this.state.players.forEach((p, sid) => {
       if (p.playerId === playerId && sid !== client.sessionId) {
@@ -174,9 +177,17 @@ export class FarmRoom extends Room {
       }
     });
     if (existingSid) {
-      if (this.droppedSessionIds.has(existingSid)) {
+      if (this.droppedSessionIds.has(existingSid) || options.takeOver) {
+        const oldClient = this.clients.find((c) => c.sessionId === existingSid);
         this.droppedSessionIds.delete(existingSid);
         this.cleanupPlayer(existingSid, true);
+        if (oldClient) {
+          try {
+            oldClient.leave(CLOSE_SESSION_REPLACED, "Resumed in another tab");
+          } catch {
+            // ignore if already closing
+          }
+        }
       } else {
         throw new ServerError(
           409,
@@ -263,7 +274,7 @@ export class FarmRoom extends Room {
     this.droppedSessionIds.add(client.sessionId);
     this.syncRoomMetadata();
     try {
-      await this.allowReconnection(client, 60);
+      await this.allowReconnection(client, 20);
       this.droppedSessionIds.delete(client.sessionId);
       this.syncRoomMetadata();
     } catch {

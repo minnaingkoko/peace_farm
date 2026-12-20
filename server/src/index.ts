@@ -73,10 +73,14 @@ const gameServer = new Server({
             year?: number;
             gold?: number;
             playerNames?: string[];
+            farmers?: FarmFarmerSummary[];
           };
           const code = sanitizeRoomCode(meta.roomCode || "");
           if (!code) continue;
           const prev = byCode.get(code);
+          const onlineCount = Array.isArray(meta.farmers)
+            ? meta.farmers.filter((f) => f.online).length
+            : r.clients || 0;
           byCode.set(code, {
             roomCode: code,
             farmName: meta.farmName || prev?.farmName || "Meadowbrook Farm",
@@ -84,10 +88,10 @@ const gameServer = new Server({
             season: meta.season || prev?.season || "spring",
             year: meta.year ?? prev?.year ?? 1,
             gold: meta.gold ?? prev?.gold ?? 200,
-            savedAt: Date.now(),
+            savedAt: onlineCount > 0 ? Date.now() : prev?.savedAt ?? Date.now(),
             playerNames: meta.playerNames?.length ? meta.playerNames : prev?.playerNames || [],
-            live: true,
-            playerCount: r.clients || 0,
+            live: onlineCount > 0,
+            playerCount: onlineCount,
           });
         }
       } catch {

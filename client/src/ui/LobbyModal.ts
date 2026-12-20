@@ -514,14 +514,16 @@ export class LobbyModal {
       const preferredId = getRememberedPlayerIdForFarm(code) || getOrCreatePlayerId();
       const matched = info.farmers.find((f) => f.playerId === preferredId);
 
-      // Fast 1-click auto-resume when this browser already matches an offline saved farmer on this farm!
-      if (!forcePicker && matched && !matched.online) {
+      // Fast 1-click auto-resume when this browser already matches a saved farmer on this farm!
+      // Passing takeOver: true cleanly reclaims your own farmer even if an old tab/socket hasn't finished closing yet.
+      if (!forcePicker && matched) {
         await this.net.joinFarm({
           roomCode: code,
           playerId: matched.playerId,
           name: matched.name,
           appearance: matched.appearance,
           useSavedProfile: true,
+          takeOver: true,
         });
         this.destroy();
         this.onJoined();
@@ -569,8 +571,9 @@ export class LobbyModal {
     pane.classList.remove("hidden");
 
     const tierNames = ["Basic Tools", "Copper Tools", "Iron Tools", "Gold Tools"];
+    const myPreferredId = getRememberedPlayerIdForFarm(st.roomCode) || getOrCreatePlayerId();
     const hint = st.matchedOnline
-      ? "Your saved farmer is already In Game in another tab. Pick another farmer below or join as a New Farmer!"
+      ? "Your farmer is open in another tab — click Rejoin to take over here, or join as a New Farmer!"
       : "Pick your saved farmer to keep your backpack, tools, and energy — or join as a New Farmer.";
 
     pane.innerHTML = `
@@ -586,9 +589,10 @@ export class LobbyModal {
       <p class="farmer-pick-hint">${hint}</p>
       <div class="farmer-pick-list">
         ${st.farmers
-          .map(
-            (f, idx) => `
-          <div class="farmer-pick-row ${f.online ? "is-online" : ""}">
+          .map((f, idx) => {
+            const isMine = f.playerId === myPreferredId;
+            return `
+          <div class="farmer-pick-row ${f.online && !isMine ? "is-online" : ""}">
             <canvas class="farmer-pick-avatar" data-farmer-idx="${idx}" width="32" height="32"></canvas>
             <div class="farmer-pick-info">
               <div class="farmer-pick-name">${this.escapeAttr(f.name)}</div>
@@ -596,14 +600,14 @@ export class LobbyModal {
             </div>
             <div class="saved-farm-actions">
               ${
-                f.online
+                f.online && !isMine
                   ? `<span class="farm-badge live">In Game</span>`
-                  : `<button class="pixel-btn small green" data-claim-idx="${idx}">Continue</button>`
+                  : `<button class="pixel-btn small green" data-claim-idx="${idx}" data-takeover="${f.online ? "1" : "0"}">${f.online ? "Rejoin" : "Continue"}</button>`
               }
             </div>
           </div>
-        `
-          )
+        `;
+          })
           .join("")}
       </div>
       <button class="pixel-btn secondary hud-btn-inline" id="btn-join-new-farmer" style="width:100%;margin-top:8px;justify-content:center;font-size:11px;padding:7px 10px;">
@@ -642,6 +646,7 @@ export class LobbyModal {
             name: farmer.name,
             appearance: farmer.appearance,
             useSavedProfile: true,
+            takeOver: btn.dataset.takeover === "1",
           });
           this.destroy();
           this.onJoined();

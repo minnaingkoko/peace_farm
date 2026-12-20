@@ -190,6 +190,19 @@ export class HudManager {
     });
   }
 
+  public setSessionReplaced(): void {
+    this.reconnectBanner.classList.remove("hidden");
+    this.reconnectBanner.innerHTML = `
+      <span>This farmer was resumed in another tab.</span>
+      <button class="pixel-btn small" id="btn-replaced-lobby">Return to Lobby</button>
+    `;
+    this.reconnectBanner.querySelector("#btn-replaced-lobby")?.addEventListener("click", () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("farm");
+      window.location.href = url.toString();
+    });
+  }
+
   private selectHotbarSlot(slot: number): void {
     const clean = Math.max(0, Math.min(9, Math.floor(slot)));
     audioManager.playSfx("equip", 0.35);
@@ -1782,7 +1795,11 @@ export class HudManager {
     this.modalHost.querySelector("#btn-export-save")?.addEventListener("click", () => {
       this.net.sendExportSave();
     });
-    this.modalHost.querySelector("#btn-switch-farm")?.addEventListener("click", () => {
+    this.modalHost.querySelector("#btn-switch-farm")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      btn.disabled = true;
+      btn.textContent = "Saving & Returning...";
+      await this.net.leaveFarm();
       const url = new URL(window.location.href);
       url.searchParams.delete("farm");
       window.location.href = url.toString();

@@ -169,6 +169,7 @@ export class NetworkManager {
   public onSleepCancel?: () => void;
   public onSaveExport?: (data: unknown) => void;
   public onDisconnected?: (code: number) => void;
+  public onSessionReplaced?: () => void;
   public onReconnected?: () => void;
 
   private lastConnectOpts: {
@@ -178,6 +179,7 @@ export class NetworkManager {
     name: string;
     appearance: Appearance;
     useSavedProfile?: boolean;
+    takeOver?: boolean;
   } | null = null;
   private reconnecting = false;
   private intentionalLeave = false;
@@ -269,6 +271,7 @@ export class NetworkManager {
     appearance: Appearance;
     playerId?: string;
     useSavedProfile?: boolean;
+    takeOver?: boolean;
   }): Promise<Room<any>> {
     const clean = opts.roomCode.toUpperCase().replace(/[^A-Z0-9]/g, "");
     const status = await this.checkRoom(clean);
@@ -281,7 +284,39 @@ export class NetworkManager {
       name: opts.name,
       appearance: opts.appearance,
       useSavedProfile: opts.useSavedProfile,
+      takeOver: opts.takeOver,
     });
+  }
+
+  public async leaveFarm(): Promise<void> {
+    if (!this.room) return;
+    const active = this.room;
+    this.room = null;
+    this.callbacks = null;
+    this.intentionalLeave = true;
+    try {
+      await Promise.race([
+        active.leave(true),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 600)),
+      ]);
+    } catch {
+      // ignore close errors
+    } finally {
+      this.intentionalLeave = false;
+    }
+  }
+
+  public leaveImmediate(): void {
+    if (!this.room) return;
+    const active = this.room;
+    this.room = null;
+    this.callbacks = null;
+    this.intentionalLeave = true;
+    try {
+      void active.leave(true);
+    } catch {
+      // ignore unload errors
+    }
   }
 
   private async connectToFarm(opts: {
@@ -291,20 +326,15 @@ export class NetworkManager {
     name: string;
     appearance: Appearance;
     useSavedProfile?: boolean;
+    takeOver?: boolean;
   }): Promise<Room<any>> {
     if (this.room) {
-      this.intentionalLeave = true;
-      try {
-        await this.room.leave();
-      } catch {
-        // ignore
-      }
-      this.intentionalLeave = false;
+      await this.leaveFarm();
     }
 
     const playerId =
       opts.playerId || getRememberedPlayerIdForFarm(opts.roomCode) || getOrCreatePlayerId();
-    this.lastConnectOpts = { ...opts, playerId, useSavedProfile: true };
+    this.lastConnectOpts = { ...opts, playerId, useSavedProfile: true, takeOver: true };
 
     const room = await this.client.joinOrCreate("farm", {
       roomCode: opts.roomCode,
@@ -313,6 +343,7 @@ export class NetworkManager {
       name: opts.name,
       appearance: opts.appearance,
       useSavedProfile: !!opts.useSavedProfile,
+      takeOver: !!opts.takeOver,
     });
 
     this.bindRoomInstance(room);
@@ -383,6 +414,11 @@ export class NetworkManager {
     room.onMessage("save_export", (data: unknown) => this.onSaveExport?.(data));
     room.onLeave((code) => {
       if (this.intentionalLeave) return;
+      if (code === 4010) {
+        this.room = null;
+        this.onSessionReplaced?.();
+        return;
+      }
       this.onDisconnected?.(code);
     });
   }

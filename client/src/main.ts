@@ -69,6 +69,14 @@ async function bootstrap(): Promise<void> {
       reconnectTimer = window.setInterval(() => void attemptReconnect(), 2500);
     }
   };
+  net.onSessionReplaced = () => {
+    if (reconnectTimer !== null) {
+      window.clearInterval(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (worldScene?.fishing?.phase !== "idle") worldScene?.fishing?.cancel();
+    hud.setSessionReplaced();
+  };
   net.onReconnected = () => {
     if (reconnectTimer !== null) {
       window.clearInterval(reconnectTimer);
@@ -79,6 +87,10 @@ async function bootstrap(): Promise<void> {
     hud.showToast("Reconnected to farm!", "good");
     hud.scheduleRefresh();
   };
+
+  // Send immediate consented leave on tab close, refresh, or Back navigation so farmer never lingers as "In Game"!
+  window.addEventListener("pagehide", () => net.leaveImmediate());
+  window.addEventListener("beforeunload", () => net.leaveImmediate());
 
   // Show Lobby once BootScene finishes loading Cute Fantasy assets
   window.addEventListener(
